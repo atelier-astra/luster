@@ -67,6 +67,10 @@ final class LusterViewModel {
     var topProcesses: [ProcessSnapshot] = []
     var thermalLabel: String = "Nominal"
     var runningMaintenanceTask: MaintenanceTaskKind?
+    var trashBytes: Int64 = 0
+    var trashItemCount: Int = 0
+    var isEmptyingTrash: Bool = false
+    var showEmptyTrashConfirmation: Bool = false
 
     // Internals
     private let telemetry = SystemTelemetry()
@@ -245,6 +249,7 @@ final class LusterViewModel {
         hasScannedSmartCare = true
         isScanningSmartCare = false
         storage = telemetry.readStorageOverview()
+        await refreshTrashSummary()
         if soundEnabled { audio.playChime(bright: false) }
     }
 
@@ -439,7 +444,39 @@ final class LusterViewModel {
         }
     }
 
-    // MARK: - 5. Maintenance & Utilities
+    // MARK: - 5. Maintenance, Empty Trash & Utilities
+
+    func refreshTrashSummary() async {
+        let summary = await Task.detached(priority: .utility) {
+            SystemScanner.readTrashSummary()
+        }.value
+        trashBytes = summary.bytes
+        trashItemCount = summary.count
+    }
+
+    func emptyTrash() async {
+        guard !isEmptyingTrash else { return }
+        isEmptyingTrash = true
+        let result = await Task.detached(priority: .userInitiated) {
+            SystemScanner.emptyTrash()
+        }.value
+        isEmptyingTrash = false
+        await refreshTrashSummary()
+        storage = telemetry.readStorageOverview()
+
+        if result.count > 0 {
+            recordCleanup(reclaimed: result.reclaimedBytes, count: result.count, summary: "Emptied Trash")
+            if soundEnabled { audio.playChime(bright: true) }
+            showBanner("Emptied Trash · freed \(ByteFormat.string(result.reclaimedBytes)) (\(result.count) items)")
+            if hasScannedSmartCare {
+                await runSmartCareScan()
+            }
+        } else if let err = result.errors.first {
+            showBanner("Could not empty some Trash items: \(err)")
+        } else {
+            showBanner("Trash is already empty.")
+        }
+    }
 
     func runMaintenance(_ task: MaintenanceTaskKind) async {
         guard runningMaintenanceTask == nil else { return }
@@ -474,5 +511,6 @@ final class LusterViewModel {
         cleanupHistory.insert(CleanupRecord(reclaimedBytes: reclaimed, itemsCleaned: count, summary: summary), at: 0)
         persistPreferences()
         storage = telemetry.readStorageOverview()
+        Task { await refreshTrashSummary() }
     }
 }

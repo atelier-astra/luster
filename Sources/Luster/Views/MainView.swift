@@ -65,6 +65,14 @@ struct MainView: View {
         .animation(.easeInOut(duration: 0.35), value: vm.themeID)
         .animation(.easeInOut(duration: 0.22), value: vm.selectedTab)
         .animation(.easeInOut(duration: 0.22), value: vm.isShowingSettings)
+        .alert("Empty Trash Permanently?", isPresented: $vm.showEmptyTrashConfirmation) {
+            Button("Cancel", role: .cancel) {}
+            Button("Empty Trash", role: .destructive) {
+                Task { await vm.emptyTrash() }
+            }
+        } message: {
+            Text("\(vm.trashItemCount) items totaling \(ByteFormat.string(vm.trashBytes)) in ~/.Trash will be permanently deleted to free disk space.")
+        }
     }
 
     // MARK: - Backdrop
@@ -172,8 +180,35 @@ struct MainView: View {
 
             Spacer()
 
-            // Right Minimal Glass Orbs: Sound + Translucent Glass + Settings
+            // Right Minimal Glass Orbs: Empty Trash (live when non-empty) + Sound + Translucent Glass + Settings
             HStack(spacing: 7) {
+                Button {
+                    vm.showEmptyTrashConfirmation = true
+                } label: {
+                    HStack(spacing: 4.5) {
+                        Image(systemName: vm.trashItemCount > 0 ? "trash.fill" : "trash")
+                            .font(.system(size: 11, weight: .medium))
+                        if vm.trashItemCount > 0 {
+                            Text(ByteFormat.string(vm.trashBytes))
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .monospacedDigit()
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                    }
+                    .foregroundStyle(vm.trashItemCount > 0 ? vm.themeID.secondaryAccent : Color.white.opacity(0.45))
+                    .padding(.horizontal, vm.trashItemCount > 0 ? 10 : 8.5)
+                    .frame(height: 30)
+                    .liquidGlass(
+                        in: Capsule(),
+                        tint: vm.trashItemCount > 0 ? vm.themeID.secondaryAccent : .white,
+                        fillOpacity: vm.trashItemCount > 0 ? 0.22 : 0.14
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(vm.trashItemCount == 0 || vm.isEmptyingTrash)
+                .help(vm.trashItemCount > 0 ? "Empty Trash (\(vm.trashItemCount) items · \(ByteFormat.string(vm.trashBytes))) (⌘⇧⌫)" : "Trash is empty")
+
                 Button {
                     vm.soundEnabled.toggle()
                 } label: {

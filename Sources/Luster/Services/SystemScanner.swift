@@ -584,6 +584,48 @@ enum SystemScanner {
         return items.sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }
     }
 
+    // MARK: - Trash Summary & Empty Trash
+
+    static func readTrashSummary() -> (bytes: Int64, count: Int) {
+        let fm = FileManager.default
+        let trashURL = fm.homeDirectoryForCurrentUser.appendingPathComponent(".Trash", isDirectory: true)
+        guard let children = try? fm.contentsOfDirectory(at: trashURL, includingPropertiesForKeys: nil, options: []) else {
+            return (0, 0)
+        }
+        var total: Int64 = 0
+        var count = 0
+        for child in children {
+            if child.lastPathComponent == ".DS_Store" { continue }
+            total += sizeOfItem(at: child, maxEntries: 15_000, maxDepth: 6).bytes
+            count += 1
+        }
+        return (total, count)
+    }
+
+    static func emptyTrash() -> (reclaimedBytes: Int64, count: Int, errors: [String]) {
+        let fm = FileManager.default
+        let trashURL = fm.homeDirectoryForCurrentUser.appendingPathComponent(".Trash", isDirectory: true)
+        guard let children = try? fm.contentsOfDirectory(at: trashURL, includingPropertiesForKeys: nil, options: []) else {
+            return (0, 0, [])
+        }
+        var reclaimed: Int64 = 0
+        var count = 0
+        var errors: [String] = []
+
+        for child in children {
+            if child.lastPathComponent == ".DS_Store" { continue }
+            let sz = sizeOfItem(at: child, maxEntries: 15_000, maxDepth: 6).bytes
+            do {
+                try fm.removeItem(at: child)
+                reclaimed += sz
+                count += 1
+            } catch {
+                errors.append("\(child.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
+        return (reclaimed, count, errors)
+    }
+
     // MARK: - Safe Cleaning Engine
 
     static func cleanItems(_ items: [CleanableItem], moveToTrashOnly: Bool) -> (reclaimedBytes: Int64, cleanedCount: Int, errors: [String]) {

@@ -70,26 +70,40 @@ struct MenuBarPopoverView: View {
 
                 Divider().overlay(Color.white.opacity(0.08))
 
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     Button {
                         vm.showMainWindow()
                     } label: {
-                        Label("Open Studio", systemImage: "macwindow")
-                            .font(.system(size: 11.5, weight: .medium))
+                        Label("Studio", systemImage: "macwindow")
+                            .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(Color.white.opacity(0.90))
-                            .padding(.horizontal, 11)
+                            .padding(.horizontal, 9.5)
                             .padding(.vertical, 6)
                             .liquidGlass(in: Capsule(), tint: vm.themeID.accent, fillOpacity: 0.16)
                     }
                     .buttonStyle(.plain)
 
                     Button {
+                        vm.showMainWindow()
+                        vm.showEmptyTrashConfirmation = true
+                    } label: {
+                        Label(vm.trashItemCount > 0 ? "Trash \(ByteFormat.string(vm.trashBytes))" : "Trash", systemImage: "trash")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(vm.trashItemCount > 0 ? vm.themeID.secondaryAccent : Color.white.opacity(0.45))
+                            .padding(.horizontal, 9.5)
+                            .padding(.vertical, 6)
+                            .liquidGlass(in: Capsule(), tint: vm.trashItemCount > 0 ? vm.themeID.secondaryAccent : .white, fillOpacity: 0.14)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(vm.trashItemCount == 0)
+
+                    Button {
                         Task { await vm.runMaintenance(.flushDNS) }
                     } label: {
-                        Label("Flush DNS", systemImage: "network")
-                            .font(.system(size: 11.5, weight: .medium))
+                        Label("DNS", systemImage: "network")
+                            .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(Color.white.opacity(0.80))
-                            .padding(.horizontal, 10)
+                            .padding(.horizontal, 9)
                             .padding(.vertical, 6)
                             .liquidGlass(in: Capsule(), tint: .white, fillOpacity: 0.12)
                     }
@@ -101,7 +115,7 @@ struct MenuBarPopoverView: View {
                         NSApp.terminate(nil)
                     } label: {
                         Text("Quit")
-                            .font(.system(size: 11.5, weight: .medium))
+                            .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(Color.white.opacity(0.50))
                     }
                     .buttonStyle(.plain)

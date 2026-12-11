@@ -62,6 +62,12 @@ struct LusterApp: App {
                 }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
 
+                Button("Empty Trash…") {
+                    vm.showEmptyTrashConfirmation = true
+                }
+                .keyboardShortcut(.delete, modifiers: [.command, .shift])
+                .disabled(vm.trashItemCount == 0)
+
                 Divider()
 
                 Toggle("Translucent Desktop Glass", isOn: $vm.isTranslucentGlass)

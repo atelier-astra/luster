@@ -275,6 +275,55 @@ struct SystemMonitorView: View {
                 .font(.system(size: 15, design: .serif))
                 .foregroundStyle(Color.white)
 
+            // Dedicated Empty Trash Maintenance Card
+            Button {
+                vm.showEmptyTrashConfirmation = true
+            } label: {
+                HStack(spacing: 11) {
+                    Image(systemName: vm.trashItemCount > 0 ? "trash.fill" : "trash")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(vm.trashItemCount > 0 ? vm.themeID.secondaryAccent : Color.white.opacity(0.4))
+                        .frame(width: 30, height: 30)
+                        .background(RoundedRectangle(cornerRadius: 9).fill((vm.trashItemCount > 0 ? vm.themeID.secondaryAccent : Color.white).opacity(0.14)))
+
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        Text("Empty Trash")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(vm.trashItemCount > 0 ? 0.94 : 0.55))
+                        Text(vm.trashItemCount > 0 ? "\(vm.trashItemCount) items · \(ByteFormat.string(vm.trashBytes)) waiting" : "Trash is already spotless")
+                            .font(.system(size: 10))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.white.opacity(0.48))
+                            .lineLimit(1)
+                    }
+
+                    Spacer()
+
+                    if vm.isEmptyingTrash {
+                        ProgressView().controlSize(.small)
+                    } else if vm.trashItemCount > 0 {
+                        Text("Empty")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(Color(red: 0.04, green: 0.06, blue: 0.10))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(vm.themeID.secondaryAccent))
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .fill(Color.white.opacity(0.045))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .strokeBorder((vm.trashItemCount > 0 ? vm.themeID.secondaryAccent : Color.white).opacity(vm.trashItemCount > 0 ? 0.28 : 0.08), lineWidth: 0.75)
+                        )
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(vm.trashItemCount == 0 || vm.isEmptyingTrash)
+
             ForEach(MaintenanceTaskKind.allCases) { task in
                 let running = vm.runningMaintenanceTask == task
                 Button {
