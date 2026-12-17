@@ -1,4 +1,5 @@
 import AppKit
+import LusterCore
 import SwiftUI
 
 /// Headless Retina screenshot exporter triggered only with `--export-screenshots <dir>`.
@@ -23,31 +24,63 @@ enum ScreenshotExporter {
     private static func exportAll(vm: LusterViewModel, to dir: URL) async {
         // Populate real live scans from this Mac for authentic Retina screenshots!
         await vm.runSmartCareScan()
-        if let firstNonEmpty = vm.smartCareGroups.firstIndex(where: { !$0.items.isEmpty }) {
-            vm.smartCareGroups[firstNonEmpty].isExpanded = true
+        if let firstNonEmpty = vm.cleanup.smartCareGroups.firstIndex(where: { !$0.items.isEmpty }) {
+            vm.cleanup.smartCareGroups[firstNonEmpty].isExpanded = true
         }
         await vm.runDevJunkScan()
-        if let firstDev = vm.devJunkGroups.firstIndex(where: { !$0.items.isEmpty }) {
-            vm.devJunkGroups[firstDev].isExpanded = true
+        if let firstDev = vm.cleanup.devJunkGroups.firstIndex(where: { !$0.items.isEmpty }) {
+            vm.cleanup.devJunkGroups[firstDev].isExpanded = true
         }
         await vm.scanSpaceLens(at: FileManager.default.homeDirectoryForCurrentUser, pushStack: false)
         await vm.runAppsScan()
 
-        // Take a quick live telemetry reading for Monitor view
+        // Capture real live CPU, Network, and Disk I/O telemetry samples for Monitor view
         let tel = SystemTelemetry()
-        _ = tel.readCPUSnapshot()
-        try? await Task.sleep(for: .milliseconds(250))
-        let cpuSnap = tel.readCPUSnapshot()
-        vm.cpu = cpuSnap
-        vm.cpuHistory = (0..<36).map { i in
-            max(4, min(88, cpuSnap.totalPercent + sin(Double(i) * 0.45) * 8.0 + cos(Double(i) * 0.22) * 5.0))
-        }
-        vm.memory = tel.readMemorySnapshot()
-        vm.storage = tel.readStorageOverview()
-        vm.battery = tel.readBatterySnapshot()
-        vm.topProcesses = tel.readTopProcesses(limit: 8)
+        tel.primeBaselines()
+        var cpuSamples: [Double] = []
+        var netSamples: [Double] = []
+        var diskSamples: [Double] = []
+        var latestCPU = CPUSnapshot.empty
+        var latestNet = NetworkSnapshot.empty
+        var latestDisk = DiskIOSnapshot.empty
 
-        let size = NSSize(width: 980, height: 680)
+        for _ in 0..<8 {
+            try? await Task.sleep(for: .milliseconds(160))
+            if let snap = tel.readCPUSnapshot() {
+                latestCPU = snap
+                cpuSamples.append(snap.totalPercent)
+            }
+            if let net = tel.readNetworkSnapshot() {
+                latestNet = net
+                netSamples.append(net.totalBytesPerSec)
+            }
+            if let d = tel.readDiskIOSnapshot() {
+                latestDisk = d
+                diskSamples.append(d.totalBytesPerSec)
+            }
+        }
+        vm.telemetry.cpu = latestCPU
+        vm.telemetry.hasCPUReading = !cpuSamples.isEmpty
+        if !cpuSamples.isEmpty {
+            let avg = cpuSamples.reduce(0, +) / Double(cpuSamples.count)
+            vm.telemetry.cpuHistory = (0..<36).map { i in
+                if i >= 36 - cpuSamples.count {
+                    return cpuSamples[i - (36 - cpuSamples.count)]
+                }
+                return max(2, min(95, avg + sin(Double(i) * 0.4) * 4.0))
+            }
+        }
+        vm.telemetry.network = latestNet
+        vm.telemetry.networkHistory = netSamples
+        vm.telemetry.diskIO = latestDisk
+        vm.telemetry.diskIOHistory = diskSamples
+        vm.telemetry.memory = tel.readMemorySnapshot()
+        vm.telemetry.storage = tel.readStorageOverview()
+        vm.telemetry.battery = tel.readBatterySnapshot()
+        vm.telemetry.thermal = tel.readThermalSeverity()
+        vm.telemetry.topProcesses = tel.readTopProcesses(limit: 10, sortBy: .cpu)
+
+        let size = NSSize(width: 1000, height: 700)
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -59,36 +92,37 @@ enum ScreenshotExporter {
         window.backgroundColor = .clear
         window.isOpaque = false
         window.appearance = NSAppearance(named: .darkAqua)
-
-        let hosting = NSHostingView(rootView: MainView(vm: vm).frame(width: size.width, height: size.height))
-        hosting.frame = NSRect(origin: .zero, size: size)
-        window.contentView = hosting
         window.orderBack(nil)
 
-        let shots: [(String, LusterTab)] = [
-            ("luster-smartcare.png", .smartCare),
-            ("luster-devjunk.png", .devJunk),
-            ("luster-spacelens.png", .spaceLens),
-            ("luster-apps.png", .apps),
-            ("luster-monitor.png", .monitor)
+        let shots: [(String, LusterTab, SpaceLensDisplayMode?)] = [
+            ("luster-smartcare.png", .smartCare, nil),
+            ("luster-devjunk.png", .devJunk, nil),
+            ("luster-spacelens.png", .spaceLens, .list),
+            ("luster-treemap.png", .spaceLens, .treemap),
+            ("luster-apps.png", .apps, nil),
+            ("luster-monitor.png", .monitor, nil)
         ]
 
-        for (filename, tab) in shots {
-            withTransaction(Transaction(animation: nil)) {
-                vm.isShowingSettings = false
-                vm.selectedTab = tab
+        for (filename, tab, lensMode) in shots {
+            vm.isShowingSettings = false
+            vm.selectedTab = tab
+            if let lensMode {
+                vm.spaceLens.displayMode = lensMode
             }
-            hosting.needsLayout = true
-            hosting.layoutSubtreeIfNeeded()
-            try? await Task.sleep(for: .milliseconds(450))
+            let shotHost = NSHostingView(rootView: MainView(vm: vm).frame(width: size.width, height: size.height))
+            shotHost.frame = NSRect(origin: .zero, size: size)
+            window.contentView = shotHost
+            shotHost.needsLayout = true
+            shotHost.layoutSubtreeIfNeeded()
+            try? await Task.sleep(for: .milliseconds(350))
 
-            if let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) {
-                hosting.cacheDisplay(in: hosting.bounds, to: rep)
+            if let rep = shotHost.bitmapImageRepForCachingDisplay(in: shotHost.bounds) {
+                shotHost.cacheDisplay(in: shotHost.bounds, to: rep)
                 if let png = rep.representation(using: .png, properties: [:]) {
                     try? png.write(to: dir.appendingPathComponent(filename), options: .atomic)
                 }
             }
         }
-        print("Exported 5 Luster Retina screenshots to \(dir.path)")
+        print("Exported 6 Luster Retina screenshots to \(dir.path)")
     }
 }

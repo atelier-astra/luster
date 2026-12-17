@@ -1,0 +1,318 @@
+import AppKit
+import Foundation
+import Observation
+
+@Observable
+@MainActor
+public final class CleanupStore {
+    public var smartCareGroups: [CleanCategoryGroup] = []
+    public var isScanningSmartCare: Bool = false
+    public var hasScannedSmartCare: Bool = false
+    public var isCleaningSmartCare: Bool = false
+    public var smartCareScanStage: String = "Inspecting macOS"
+
+    public var devJunkGroups: [CleanCategoryGroup] = []
+    public var isScanningDevJunk: Bool = false
+    public var hasScannedDevJunk: Bool = false
+    public var isCleaningDevJunk: Bool = false
+    public var devJunkScanStage: String = "Inspecting toolchains"
+
+    public var toolchainTools: [DevToolchainToolStatus] = []
+    public var simulatorRuntimes: [SimulatorRuntimeItem] = []
+    public var runningToolchainAction: DevToolchainActionKind?
+    public var deletingRuntimeID: String?
+
+    public var trashBytes: Int64 = 0
+    public var trashItemCount: Int = 0
+    public var isEmptyingTrash: Bool = false
+
+    public var hasFullDiskAccess: Bool = true
+    public var fdaBannerDismissed: Bool = false
+
+    private var smartCareTask: Task<Void, Never>?
+    private var devJunkTask: Task<([CleanCategoryGroup], [DevToolchainToolStatus], [SimulatorRuntimeItem]), Never>?
+
+    public init() {
+        hasFullDiskAccess = SystemScanner.hasFullDiskAccess()
+    }
+
+    public var smartCareTotalBytes: Int64 {
+        smartCareGroups.reduce(0) { $0 + $1.totalBytes }
+    }
+
+    public var smartCareSelectedBytes: Int64 {
+        smartCareGroups.reduce(0) { $0 + $1.selectedBytes }
+    }
+
+    public var smartCareSelectedItems: [CleanableItem] {
+        smartCareGroups.flatMap(\.items).filter(\.isSelected)
+    }
+
+    public var devJunkTotalBytes: Int64 {
+        devJunkGroups.reduce(0) { $0 + $1.totalBytes }
+    }
+
+    public var devJunkSelectedBytes: Int64 {
+        devJunkGroups.reduce(0) { $0 + $1.selectedBytes }
+    }
+
+    public var devJunkSelectedItems: [CleanableItem] {
+        devJunkGroups.flatMap(\.items).filter(\.isSelected)
+    }
+
+    public var staleProjectArtifactCount: Int {
+        guard let group = devJunkGroups.first(where: { $0.kind == .projectBuildArtifacts }) else { return 0 }
+        return group.items.filter { ($0.idleDays ?? 0) >= 30 }.count
+    }
+
+    public func refreshFullDiskAccessStatus() {
+        hasFullDiskAccess = SystemScanner.hasFullDiskAccess()
+    }
+
+    public func runSmartCareScan(excludedPaths: Set<String> = []) async {
+        smartCareTask?.cancel()
+        isScanningSmartCare = true
+        smartCareScanStage = "Scanning caches, logs & previews…"
+        refreshFullDiskAccessStatus()
+
+        let runningApps = NSWorkspace.shared.runningApplications
+        let runningBundleIDs = Set(runningApps.compactMap { $0.bundleIdentifier?.lowercased() })
+        let runningNames = Set(runningApps.compactMap { $0.localizedName?.lowercased() })
+        let exclusions = excludedPaths
+
+        let stream = SystemScanner.streamSmartCare(
+            runningBundleIDs: runningBundleIDs,
+            runningAppNames: runningNames,
+            excludedPaths: exclusions
+        )
+
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            var byKind: [CleanCategoryKind: CleanCategoryGroup] = [:]
+            let order: [CleanCategoryKind] = [.userCaches, .browserCaches, .systemLogs, .mailAndQuickLook, .trashBin, .oldInstallers]
+
+            for await group in stream {
+                if Task.isCancelled {
+                    self.isScanningSmartCare = false
+                    return
+                }
+                byKind[group.kind] = group
+                self.smartCareScanStage = "Scanned \(group.kind.title)…"
+                self.smartCareGroups = order.compactMap { byKind[$0] }
+            }
+
+            guard !Task.isCancelled else {
+                self.isScanningSmartCare = false
+                return
+            }
+            self.smartCareGroups = order.map { byKind[$0] ?? CleanCategoryGroup(kind: $0, items: []) }
+            self.hasScannedSmartCare = true
+            self.isScanningSmartCare = false
+            await self.refreshTrashSummary()
+        }
+        smartCareTask = task
+        await task.value
+    }
+
+    public func runDevJunkScan(projectRoots: [String], excludedPaths: Set<String> = []) async {
+        devJunkTask?.cancel()
+        isScanningDevJunk = true
+        devJunkScanStage = "Inspecting Xcode, SDKs & build folders…"
+
+        let roots = projectRoots
+        let exclusions = excludedPaths
+        let task = Task.detached(priority: .userInitiated) {
+            async let groups = SystemScanner.scanDeveloperJunk(projectRoots: roots, excludedPaths: exclusions)
+            let inspect = DevToolchainService.inspectToolsAndRuntimes()
+            return (await groups, inspect.tools, inspect.runtimes)
+        }
+        devJunkTask = task
+        let (results, tools, runtimes) = await task.value
+        guard !task.isCancelled else {
+            isScanningDevJunk = false
+            return
+        }
+
+        devJunkGroups = results
+        toolchainTools = tools
+        simulatorRuntimes = runtimes
+        hasScannedDevJunk = true
+        isScanningDevJunk = false
+    }
+
+    /// Auto-selects dormant project build artifacts untouched for at least `olderThanDays` days.
+    @discardableResult
+    public func selectStaleProjectArtifacts(olderThanDays: Int = 30) -> Int {
+        guard let idx = devJunkGroups.firstIndex(where: { $0.kind == .projectBuildArtifacts }) else {
+            return 0
+        }
+        var selected = 0
+        for i in devJunkGroups[idx].items.indices {
+            if let days = devJunkGroups[idx].items[i].idleDays, days >= olderThanDays {
+                devJunkGroups[idx].items[i].isSelected = true
+                selected += 1
+            }
+        }
+        if selected > 0 {
+            devJunkGroups[idx].isExpanded = true
+        }
+        return selected
+    }
+
+    public func removeExcludedPathFromLists(_ path: String) {
+        let normalized = URL(fileURLWithPath: path).standardizedFileURL.path
+        for gIdx in smartCareGroups.indices {
+            smartCareGroups[gIdx].items.removeAll { item in
+                let p = URL(fileURLWithPath: item.path).standardizedFileURL.path
+                return p == normalized || p.hasPrefix(normalized + "/")
+            }
+        }
+        for gIdx in devJunkGroups.indices {
+            devJunkGroups[gIdx].items.removeAll { item in
+                let p = URL(fileURLWithPath: item.path).standardizedFileURL.path
+                return p == normalized || p.hasPrefix(normalized + "/")
+            }
+        }
+    }
+
+    public func runToolchainAction(_ kind: DevToolchainActionKind) async -> (success: Bool, message: String)? {
+        guard runningToolchainAction == nil else { return nil }
+        runningToolchainAction = kind
+        let res = await Task.detached(priority: .userInitiated) {
+            DevToolchainService.runPruneAction(kind)
+        }.value
+        runningToolchainAction = nil
+        return res
+    }
+
+    public func deleteSimulatorRuntime(_ runtime: SimulatorRuntimeItem) async -> (success: Bool, message: String)? {
+        guard deletingRuntimeID == nil else { return nil }
+        deletingRuntimeID = runtime.id
+        let id = runtime.id
+        let res = await Task.detached(priority: .userInitiated) {
+            DevToolchainService.deleteSimulatorRuntime(id: id)
+        }.value
+        deletingRuntimeID = nil
+        if res.success {
+            simulatorRuntimes.removeAll { $0.id == id }
+        }
+        return res
+    }
+
+    public func selectRecommended(inDev: Bool) {
+        if inDev {
+            for gIdx in devJunkGroups.indices {
+                let defaultSel = devJunkGroups[gIdx].kind.defaultSelected
+                for iIdx in devJunkGroups[gIdx].items.indices {
+                    let hasWarn = devJunkGroups[gIdx].items[iIdx].warningNote != nil
+                    devJunkGroups[gIdx].items[iIdx].isSelected = defaultSel && !hasWarn
+                }
+            }
+        } else {
+            for gIdx in smartCareGroups.indices {
+                let defaultSel = smartCareGroups[gIdx].kind.defaultSelected
+                for iIdx in smartCareGroups[gIdx].items.indices {
+                    let hasWarn = smartCareGroups[gIdx].items[iIdx].warningNote != nil
+                    smartCareGroups[gIdx].items[iIdx].isSelected = defaultSel && !hasWarn
+                }
+            }
+        }
+    }
+
+    public func deselectAll(inDev: Bool) {
+        if inDev {
+            for gIdx in devJunkGroups.indices {
+                for iIdx in devJunkGroups[gIdx].items.indices {
+                    devJunkGroups[gIdx].items[iIdx].isSelected = false
+                }
+            }
+        } else {
+            for gIdx in smartCareGroups.indices {
+                for iIdx in smartCareGroups[gIdx].items.indices {
+                    smartCareGroups[gIdx].items[iIdx].isSelected = false
+                }
+            }
+        }
+    }
+
+    public func toggleCategorySelection(_ kind: CleanCategoryKind, inDev: Bool) {
+        if inDev {
+            guard let idx = devJunkGroups.firstIndex(where: { $0.kind == kind }) else { return }
+            let target = !devJunkGroups[idx].allSelected
+            for i in devJunkGroups[idx].items.indices {
+                devJunkGroups[idx].items[i].isSelected = target
+            }
+        } else {
+            guard let idx = smartCareGroups.firstIndex(where: { $0.kind == kind }) else { return }
+            let target = !smartCareGroups[idx].allSelected
+            for i in smartCareGroups[idx].items.indices {
+                smartCareGroups[idx].items[i].isSelected = target
+            }
+        }
+    }
+
+    public func toggleItemSelection(itemID: UUID, category: CleanCategoryKind, inDev: Bool) {
+        if inDev {
+            guard let gIdx = devJunkGroups.firstIndex(where: { $0.kind == category }),
+                  let iIdx = devJunkGroups[gIdx].items.firstIndex(where: { $0.id == itemID }) else { return }
+            devJunkGroups[gIdx].items[iIdx].isSelected.toggle()
+        } else {
+            guard let gIdx = smartCareGroups.firstIndex(where: { $0.kind == category }),
+                  let iIdx = smartCareGroups[gIdx].items.firstIndex(where: { $0.id == itemID }) else { return }
+            smartCareGroups[gIdx].items[iIdx].isSelected.toggle()
+        }
+    }
+
+    public func toggleCategoryExpanded(_ kind: CleanCategoryKind, inDev: Bool) {
+        if inDev {
+            guard let idx = devJunkGroups.firstIndex(where: { $0.kind == kind }) else { return }
+            devJunkGroups[idx].isExpanded.toggle()
+        } else {
+            guard let idx = smartCareGroups.firstIndex(where: { $0.kind == kind }) else { return }
+            smartCareGroups[idx].isExpanded.toggle()
+        }
+    }
+
+    public func cleanSelected(inDev: Bool, moveToTrashOnly: Bool) async -> CleanExecutionResult? {
+        let items = inDev ? devJunkSelectedItems : smartCareSelectedItems
+        guard !items.isEmpty else { return nil }
+        if inDev {
+            guard !isCleaningDevJunk else { return nil }
+            isCleaningDevJunk = true
+        } else {
+            guard !isCleaningSmartCare else { return nil }
+            isCleaningSmartCare = true
+        }
+
+        let result = await Task.detached(priority: .userInitiated) {
+            SystemScanner.cleanItems(items, moveToTrashOnly: moveToTrashOnly)
+        }.value
+
+        if inDev {
+            isCleaningDevJunk = false
+        } else {
+            isCleaningSmartCare = false
+        }
+        await refreshTrashSummary()
+        return result
+    }
+
+    public func refreshTrashSummary() async {
+        let summary = await Task.detached(priority: .utility) {
+            SystemScanner.readTrashSummary()
+        }.value
+        trashBytes = summary.bytes
+        trashItemCount = summary.count
+    }
+
+    public func emptyTrash() async -> (reclaimedBytes: Int64, count: Int, errors: [String])? {
+        guard !isEmptyingTrash else { return nil }
+        isEmptyingTrash = true
+        let result = await Task.detached(priority: .userInitiated) {
+            SystemScanner.emptyTrash()
+        }.value
+        isEmptyingTrash = false
+        await refreshTrashSummary()
+        return result
+    }
+}

@@ -7,12 +7,34 @@ BUILD_DIR="${ROOT_DIR}/build"
 APP_BUNDLE="${BUILD_DIR}/Luster.app"
 ICONSET_DIR="${BUILD_DIR}/AppIcon.iconset"
 
+# Optional persistent signing identity (set CODESIGN_IDENTITY to preserve macOS Full Disk Access across rebuilds)
+SIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
+INSTALL=false
+UNIVERSAL=false
+
+for arg in "$@"; do
+    case "$arg" in
+        install) INSTALL=true ;;
+        --universal) UNIVERSAL=true ;;
+        *)
+            echo "Usage: $0 [install] [--universal]" >&2
+            exit 1
+            ;;
+    esac
+done
+
 cd "$ROOT_DIR"
 
-echo "▸ Building Luster (Release)…"
-swift build -c release
+if [ "$UNIVERSAL" = true ]; then
+    echo "▸ Building Luster (Release, Universal arm64 + x86_64)…"
+    swift build -c release --arch arm64 --arch x86_64
+    BIN_PATH="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/Luster"
+else
+    echo "▸ Building Luster (Release)…"
+    swift build -c release
+    BIN_PATH="$(swift build -c release --show-bin-path)/Luster"
+fi
 
-BIN_PATH="$(swift build -c release --show-bin-path)/Luster"
 if [ ! -f "$BIN_PATH" ]; then
     echo "Error: Luster binary not found at $BIN_PATH" >&2
     exit 1
@@ -53,9 +75,9 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" << 'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>2.0.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>3</string>
     <key>NSHumanReadableCopyright</key>
     <string>© 2026 Atelier Astra. Calm things, carefully made.</string>
     <key>LSMinimumSystemVersion</key>
@@ -64,19 +86,53 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" << 'PLIST'
     <string>public.app-category.utilities</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Folder</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.folder</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>macOS Application Bundle</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>com.apple.application-bundle</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>
 PLIST
 
-echo "▸ Signing Luster.app (ad-hoc)…"
-codesign --force --deep --sign - "$APP_BUNDLE"
+if [ "$SIGN_IDENTITY" = "-" ]; then
+    echo "▸ Signing Luster.app (ad-hoc; set CODESIGN_IDENTITY to preserve TCC Full Disk Access)…"
+    codesign --force --deep --sign - "$APP_BUNDLE"
+else
+    echo "▸ Signing Luster.app with identity: ${SIGN_IDENTITY}…"
+    codesign --force --deep --options runtime --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
+fi
+
 codesign --verify --deep --strict "$APP_BUNDLE"
 plutil -lint "${APP_BUNDLE}/Contents/Info.plist"
 
-if [ "${1:-}" = "install" ]; then
+if [ "$INSTALL" = true ]; then
     echo "▸ Installing to /Applications/Luster.app…"
+    if pgrep -x "Luster" >/dev/null 2>&1; then
+        echo "  Stopping running Luster instance before replacing bundle…"
+        osascript -e 'tell application "Luster" to quit' >/dev/null 2>&1 || true
+        sleep 1
+    fi
     rm -rf "/Applications/Luster.app"
-    cp -R "$APP_BUNDLE" "/Applications/Luster.app"
+    ditto "$APP_BUNDLE" "/Applications/Luster.app"
     codesign --verify --deep --strict "/Applications/Luster.app"
     echo "✓ Installed /Applications/Luster.app"
 else

@@ -1,87 +1,140 @@
+import LusterCore
 import SwiftUI
 
 /// Shared Horological Scanner + Reviewable Category Cleanup Studio used by both Smart Care and Developer Junk.
+/// Surfaces actionable categories first (collapsing 0 KB spotless rows), provides Recommended/None quick controls,
+/// Never-Clean exclusions, stale project age badges (>30d), official CLI pruners, and Simulator Runtimes.
 struct JunkCleanupStudioView: View {
-    @Bindable var vm: LusterViewModel
+    let vm: LusterViewModel
     let isDevMode: Bool
 
     @State private var confirmCleanAlert = false
+    @State private var runtimeToDelete: SimulatorRuntimeItem?
+    @State private var showRuntimesExpanded = false
+    @State private var showSpotlessCategories = false
+
+    private var theme: LusterThemeID { vm.prefs.themeID }
 
     private var groups: [CleanCategoryGroup] {
-        isDevMode ? vm.devJunkGroups : vm.smartCareGroups
+        isDevMode ? vm.cleanup.devJunkGroups : vm.cleanup.smartCareGroups
+    }
+
+    private var activeGroups: [CleanCategoryGroup] {
+        groups.filter { !$0.items.isEmpty }.sorted { $0.totalBytes > $1.totalBytes }
+    }
+
+    private var cleanGroups: [CleanCategoryGroup] {
+        groups.filter { $0.items.isEmpty }
     }
 
     private var isScanning: Bool {
-        isDevMode ? vm.isScanningDevJunk : vm.isScanningSmartCare
+        isDevMode ? vm.cleanup.isScanningDevJunk : vm.cleanup.isScanningSmartCare
+    }
+
+    private var scanStage: String {
+        isDevMode ? vm.cleanup.devJunkScanStage : vm.cleanup.smartCareScanStage
     }
 
     private var isCleaning: Bool {
-        isDevMode ? vm.isCleaningDevJunk : vm.isCleaningSmartCare
+        isDevMode ? vm.cleanup.isCleaningDevJunk : vm.cleanup.isCleaningSmartCare
     }
 
     private var hasScanned: Bool {
-        isDevMode ? vm.hasScannedDevJunk : vm.hasScannedSmartCare
+        isDevMode ? vm.cleanup.hasScannedDevJunk : vm.cleanup.hasScannedSmartCare
     }
 
     private var totalBytes: Int64 {
-        isDevMode ? vm.devJunkTotalBytes : vm.smartCareTotalBytes
+        isDevMode ? vm.cleanup.devJunkTotalBytes : vm.cleanup.smartCareTotalBytes
     }
 
     private var selectedBytes: Int64 {
-        isDevMode ? vm.devJunkSelectedBytes : vm.smartCareSelectedBytes
+        isDevMode ? vm.cleanup.devJunkSelectedBytes : vm.cleanup.smartCareSelectedBytes
+    }
+
+    private var selectedItems: [CleanableItem] {
+        isDevMode ? vm.cleanup.devJunkSelectedItems : vm.cleanup.smartCareSelectedItems
     }
 
     private var selectedCount: Int {
-        isDevMode ? vm.devJunkSelectedItems.count : vm.smartCareSelectedItems.count
+        selectedItems.count
+    }
+
+    private var includesTrashItems: Bool {
+        selectedItems.contains { $0.category == .trashBin }
+    }
+
+    private var selectionRatio: Double {
+        guard totalBytes > 0 else { return 0.04 }
+        return Double(selectedBytes) / Double(max(1, totalBytes))
     }
 
     var body: some View {
         HStack(spacing: 16) {
-            // LEFT PANEL: Swiss Horology Summary Dial & Actions
             summaryColumn
-                .frame(width: 300)
+                .frame(width: 304)
 
-            // RIGHT PANEL: Expandable Junk Categories with Exact File Previews
             categoriesColumn
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onAppear {
-            if isDevMode && !vm.hasScannedDevJunk && !vm.isScanningDevJunk {
+            if isDevMode && !vm.cleanup.hasScannedDevJunk && !vm.cleanup.isScanningDevJunk {
                 Task { await vm.runDevJunkScan() }
             }
         }
         .alert(
-            vm.moveToTrashOnly ? "Move Selected Items to Trash?" : "Permanently Remove Selected Items?",
+            vm.prefs.moveToTrashOnly ? "Move Selected Items to Trash?" : "Permanently Remove Selected Items?",
             isPresented: $confirmCleanAlert
         ) {
             Button("Cancel", role: .cancel) {}
-            Button(vm.moveToTrashOnly ? "Move to Trash" : "Clean Now", role: .destructive) {
-                Task {
-                    if isDevMode {
-                        await vm.cleanSelectedDevJunk()
-                    } else {
-                        await vm.cleanSelectedSmartCare()
-                    }
+            Button(vm.prefs.moveToTrashOnly ? "Move to Trash" : "Clean Now", role: .destructive) {
+                Task { await vm.cleanSelected(inDev: isDevMode) }
+            }
+        } message: {
+            Text(cleanAlertMessage)
+        }
+        .alert("Delete Simulator Runtime?", isPresented: Binding(
+            get: { runtimeToDelete != nil },
+            set: { if !$0 { runtimeToDelete = nil } }
+        )) {
+            Button("Cancel", role: .cancel) { runtimeToDelete = nil }
+            Button("Delete Runtime", role: .destructive) {
+                if let rt = runtimeToDelete {
+                    runtimeToDelete = nil
+                    Task { await vm.deleteSimulatorRuntime(rt) }
                 }
             }
         } message: {
-            Text(
-                vm.moveToTrashOnly
-                    ? "\(selectedCount) items totaling \(ByteFormat.string(selectedBytes)) will be moved to Trash (items already in Trash will be emptied)."
-                    : "\(selectedCount) items totaling \(ByteFormat.string(selectedBytes)) will be permanently deleted."
-            )
+            if let rt = runtimeToDelete {
+                Text("Luster will permanently remove \(rt.displayName) (\(ByteFormat.string(rt.sizeBytes))) via xcrun simctl runtime delete. You can re-download it from Xcode Settings anytime.")
+            }
         }
+    }
+
+    private var cleanAlertMessage: String {
+        let countText = ByteFormat.count(selectedCount, singular: "item")
+        let sizeText = ByteFormat.string(selectedBytes)
+        if !vm.prefs.moveToTrashOnly {
+            return "\(countText) totaling \(sizeText) will be permanently deleted."
+        }
+        if includesTrashItems {
+            return "\(countText) totaling \(sizeText) will be moved to Trash, and selected Trash items will be permanently emptied."
+        }
+        return "\(countText) totaling \(sizeText) will be safely moved to Trash (with instant Undo in the banner)."
     }
 
     // MARK: - Left Horology Dial Column
 
     private var summaryColumn: some View {
-        VStack(spacing: 16) {
+        let ringAccent = vm.telemetry.storage.isLowSpace && !isDevMode
+            ? LusterSemantic.coral
+            : theme.accent
+
+        return VStack(spacing: 15) {
             VStack(spacing: 3) {
                 Text(isDevMode ? "DEVELOPER JUNK" : "SMART CARE")
                     .font(.system(size: 10, weight: .semibold, design: .rounded))
                     .tracking(2.6)
-                    .foregroundStyle(vm.themeID.accent.opacity(0.88))
+                    .foregroundStyle(theme.accent.opacity(0.88))
                 Text(isDevMode ? "Build Caches & SDKs" : "System Hygiene")
                     .font(.system(size: 20, design: .serif))
                     .foregroundStyle(Color.white)
@@ -92,11 +145,9 @@ struct JunkCleanupStudioView: View {
             // Central Swiss Horology Ring
             ZStack {
                 HorologyGaugeRing(
-                    progress: isDevMode
-                        ? (totalBytes > 0 ? Double(selectedBytes) / Double(max(1, totalBytes)) : 0.04)
-                        : vm.storage.usedFraction,
-                    accent: vm.themeID.accent,
-                    secondaryAccent: vm.themeID.secondaryAccent,
+                    progress: selectionRatio,
+                    accent: ringAccent,
+                    secondaryAccent: theme.secondaryAccent,
                     diameter: 176,
                     isScanning: isScanning || isCleaning
                 )
@@ -106,40 +157,70 @@ struct JunkCleanupStudioView: View {
                         Text("Scanning…")
                             .font(.system(size: 18, weight: .light, design: .serif))
                             .foregroundStyle(Color.white)
-                        Text("Inspecting macOS")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(Color.white.opacity(0.5))
+                        Text(scanStage)
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(Color.white.opacity(0.55))
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                            .frame(maxWidth: 132)
                     } else if isCleaning {
                         Text("Polishing…")
                             .font(.system(size: 18, weight: .light, design: .serif))
-                            .foregroundStyle(vm.themeID.accent)
+                            .foregroundStyle(theme.accent)
                         Text("Safely reclaiming")
                             .font(.system(size: 10.5))
                             .foregroundStyle(Color.white.opacity(0.5))
                     } else {
                         Text(ByteFormat.string(selectedBytes))
-                            .font(.system(size: 27, weight: .ultraLight))
+                            .font(.system(size: 26, weight: .ultraLight))
                             .monospacedDigit()
                             .foregroundStyle(Color.white)
                             .contentTransition(.numericText())
-                        Text(selectedCount > 0 ? "selected to clean" : "all spotless")
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                        Text(selectedCount > 0 ? "selected to clean" : (totalBytes > 0 ? "opt-in available" : "all spotless"))
                             .font(.system(size: 11, design: .serif))
                             .italic()
                             .foregroundStyle(Color.white.opacity(0.56))
+                        if totalBytes > 0 {
+                            Text("\(Int((selectionRatio * 100).rounded()))% OF FOUND")
+                                .font(.system(size: 8.5, weight: .semibold))
+                                .tracking(1.1)
+                                .monospacedDigit()
+                                .foregroundStyle(ringAccent.opacity(0.85))
+                                .padding(.top, 2)
+                        }
                     }
                 }
+                .padding(.horizontal, 18)
             }
             .frame(height: 202)
 
-            // Mini Storage & Lifetime Metrics
+            // Mini Storage & Lifetime Metrics (Semantic Colors!)
             VStack(spacing: 8) {
                 HStack {
-                    metricPill(label: "Free Disk", value: ByteFormat.compactGB(vm.storage.availableBytes), tint: vm.themeID.accent)
-                    metricPill(label: "Found", value: ByteFormat.string(totalBytes), tint: vm.themeID.secondaryAccent)
+                    metricPill(
+                        label: "Free Disk",
+                        value: ByteFormat.compactGB(vm.telemetry.storage.availableBytes),
+                        tint: vm.telemetry.storage.isLowSpace ? LusterSemantic.coral : theme.accent
+                    )
+                    metricPill(
+                        label: "Found",
+                        value: ByteFormat.string(totalBytes),
+                        tint: LusterSemantic.amber
+                    )
                 }
                 HStack {
-                    metricPill(label: "Purgeable", value: ByteFormat.compactGB(vm.storage.purgeableBytes), tint: Color.white.opacity(0.7))
-                    metricPill(label: "Lifetime Saved", value: ByteFormat.string(vm.totalReclaimedAllTime), tint: Color(red: 0.35, green: 0.90, blue: 0.65))
+                    metricPill(
+                        label: "Purgeable",
+                        value: ByteFormat.compactGB(vm.telemetry.storage.purgeableBytes),
+                        tint: Color.white.opacity(0.75)
+                    )
+                    metricPill(
+                        label: "Lifetime Freed",
+                        value: ByteFormat.string(vm.prefs.totalReclaimedAllTime),
+                        tint: LusterSemantic.emerald
+                    )
                 }
             }
 
@@ -147,21 +228,21 @@ struct JunkCleanupStudioView: View {
 
             // Safety Mode Indicator
             HStack(spacing: 6) {
-                Image(systemName: vm.moveToTrashOnly ? "shield.checkered" : "bolt.shield")
+                Image(systemName: vm.prefs.moveToTrashOnly ? "shield.checkered" : "bolt.shield")
                     .font(.system(size: 11))
-                    .foregroundStyle(vm.moveToTrashOnly ? Color(red: 0.35, green: 0.90, blue: 0.65) : vm.themeID.secondaryAccent)
-                Text(vm.moveToTrashOnly ? "Safe Mode · Moves to Trash first" : "Direct Evict · Permanent delete")
+                    .foregroundStyle(vm.prefs.moveToTrashOnly ? LusterSemantic.emerald : LusterSemantic.amber)
+                Text(vm.prefs.moveToTrashOnly ? "Safe Mode · Moves to Trash first" : "Direct Evict · Permanent delete")
                     .font(.system(size: 10.5))
                     .foregroundStyle(Color.white.opacity(0.62))
             }
 
-            // Primary Action Buttons
+            // Primary Action Buttons with Tactile Press Feedback
             VStack(spacing: 8) {
                 Button {
                     confirmCleanAlert = true
                 } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: "sparkles")
+                        Image(systemName: selectedCount > 0 ? "sparkles" : "checkmark.seal")
                             .font(.system(size: 12.5, weight: .semibold))
                         Text(selectedCount > 0 ? "Clean \(ByteFormat.string(selectedBytes))" : "Nothing Selected")
                             .font(.system(size: 13, weight: .semibold))
@@ -173,13 +254,13 @@ struct JunkCleanupStudioView: View {
                         Capsule()
                             .fill(
                                 selectedCount > 0
-                                    ? LinearGradient(colors: [Color.white, vm.themeID.accent], startPoint: .topLeading, endPoint: .bottomTrailing)
+                                    ? LinearGradient(colors: [Color.white, theme.accent], startPoint: .topLeading, endPoint: .bottomTrailing)
                                     : LinearGradient(colors: [Color.white.opacity(0.10), Color.white.opacity(0.06)], startPoint: .topLeading, endPoint: .bottomTrailing)
                             )
                     )
-                    .shadow(color: selectedCount > 0 ? vm.themeID.accent.opacity(0.45) : .clear, radius: 12, y: 3)
+                    .shadow(color: selectedCount > 0 ? theme.accent.opacity(0.45) : .clear, radius: 12, y: 3)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(LusterTactileButtonStyle())
                 .disabled(selectedCount == 0 || isScanning || isCleaning)
 
                 Button {
@@ -197,18 +278,18 @@ struct JunkCleanupStudioView: View {
                         Text(isScanning ? "Scanning…" : "Rescan Mac")
                             .font(.system(size: 12, weight: .medium))
                     }
-                    .foregroundStyle(Color.white.opacity(0.84))
+                    .foregroundStyle(Color.white.opacity(0.86))
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 8.5)
                     .liquidGlass(in: Capsule(), tint: .white, fillOpacity: 0.14)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(LusterTactileButtonStyle())
                 .disabled(isScanning || isCleaning)
             }
         }
         .padding(20)
         .frame(maxHeight: .infinity)
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous), tint: vm.themeID.accent, fillOpacity: 0.24)
+        .liquidGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous), tint: theme.accent, fillOpacity: 0.24, elevated: true)
     }
 
     private func metricPill(label: String, value: String, tint: Color) -> some View {
@@ -222,6 +303,7 @@ struct JunkCleanupStudioView: View {
                 .monospacedDigit()
                 .foregroundStyle(tint)
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 10)
@@ -236,37 +318,122 @@ struct JunkCleanupStudioView: View {
         )
     }
 
-    // MARK: - Right Expandable Category List
+    // MARK: - Right Actionable Category List + Dev Power Tools
 
     private var categoriesColumn: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
+        let totalItemCount = groups.reduce(0) { $0 + $1.items.count }
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(isDevMode ? "Toolchain & Build Caches" : "Reclaimable Categories")
                         .font(.system(size: 16, design: .serif))
                         .foregroundStyle(Color.white)
-                    Text("Click any category to inspect exact folders and reveal in Finder before cleaning")
+                    Text("Actionable folders sorted largest first · Right-click any item to exclude forever")
                         .font(.system(size: 11))
                         .foregroundStyle(Color.white.opacity(0.48))
                 }
                 Spacer()
-                if hasScanned {
-                    Text("\(groups.reduce(0) { $0 + $1.items.count }) items found")
+
+                if isDevMode && vm.cleanup.staleProjectArtifactCount > 0 {
+                    Button {
+                        vm.selectStaleProjects(olderThanDays: 30)
+                    } label: {
+                        Label("Idle >30d (\(vm.cleanup.staleProjectArtifactCount))", systemImage: "clock.badge.checkmark")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(LusterSemantic.amber)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4.5)
+                            .background(Capsule().fill(LusterSemantic.amber.opacity(0.16)))
+                    }
+                    .buttonStyle(LusterTactileButtonStyle())
+                    .help("Select project build artifacts untouched for over 30 days")
+                }
+
+                if hasScanned && totalItemCount > 0 {
+                    HStack(spacing: 2) {
+                        Button {
+                            vm.cleanup.selectRecommended(inDev: isDevMode)
+                        } label: {
+                            Text("Safe")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Color.white.opacity(0.82))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Select recommended safe items")
+
+                        Divider().frame(height: 11).overlay(Color.white.opacity(0.15))
+
+                        Button {
+                            vm.cleanup.deselectAll(inDev: isDevMode)
+                        } label: {
+                            Text("None")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(Color.white.opacity(0.55))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Clear all selections")
+                    }
+                    .liquidGlass(in: Capsule(), tint: .white, fillOpacity: 0.12)
+
+                    Text("\(ByteFormat.count(totalItemCount, singular: "item"))")
                         .font(.system(size: 11, weight: .medium))
                         .monospacedDigit()
-                        .foregroundStyle(vm.themeID.accent)
-                        .padding(.horizontal, 10)
+                        .foregroundStyle(theme.accent)
+                        .padding(.horizontal, 9)
                         .padding(.vertical, 4)
-                        .background(Capsule().fill(vm.themeID.accent.opacity(0.14)))
+                        .background(Capsule().fill(theme.accent.opacity(0.14)))
                 }
             }
             .padding(.horizontal, 4)
 
             ScrollView {
                 LazyVStack(spacing: 9) {
-                    ForEach(groups) { group in
+                    if isDevMode && !vm.cleanup.toolchainTools.isEmpty {
+                        toolchainPrunersStrip
+                    }
+
+                    if isDevMode && !vm.cleanup.simulatorRuntimes.isEmpty {
+                        simulatorRuntimesCard
+                    }
+
+                    // 1. Actionable non-empty categories sorted largest first!
+                    ForEach(activeGroups) { group in
                         categoryCard(group)
                     }
+
+                    if hasScanned && activeGroups.isEmpty {
+                        HStack(spacing: 10) {
+                            Image(systemName: "checkmark.seal.fill")
+                                .font(.system(size: 18))
+                                .foregroundStyle(LusterSemantic.emerald)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(isDevMode ? "All scanned build caches are spotless" : "Your Mac caches are spotless")
+                                    .font(.system(size: 13.5, design: .serif))
+                                    .foregroundStyle(Color.white.opacity(0.92))
+                                Text("Nothing reclaimable detected across \(cleanGroups.count) scanned categories.")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Color.white.opacity(0.48))
+                            }
+                            Spacer()
+                        }
+                        .padding(16)
+                        .background(
+                            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                .fill(LusterSemantic.emerald.opacity(0.08))
+                                .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(LusterSemantic.emerald.opacity(0.24), lineWidth: 0.8))
+                        )
+                    }
+
+                    // 2. Compact collapsible footer for 0 KB spotless categories
+                    if !cleanGroups.isEmpty {
+                        spotlessFooter
+                    }
+
                     if !hasScanned && !isScanning {
                         Text("Click Rescan Mac to inspect reclaimable space.")
                             .font(.system(size: 13, design: .serif))
@@ -279,97 +446,338 @@ struct JunkCleanupStudioView: View {
             }
         }
         .padding(18)
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous), tint: vm.themeID.secondaryAccent, fillOpacity: 0.20)
+        .liquidGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous), tint: theme.secondaryAccent, fillOpacity: 0.20, elevated: true)
     }
 
-    private func categoryCard(_ group: CleanCategoryGroup) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 11) {
-                // Category Checkbox
-                Button {
-                    vm.toggleCategorySelection(group.kind, inDev: isDevMode)
-                } label: {
-                    Image(systemName: group.allSelected ? "checkmark.circle.fill" : (group.selectedCount > 0 ? "minus.circle.fill" : "circle"))
-                        .font(.system(size: 16))
-                        .foregroundStyle(group.selectedCount > 0 ? vm.themeID.accent : Color.white.opacity(0.30))
+    private var spotlessFooter: some View {
+        VStack(spacing: 6) {
+            Button {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                    showSpotlessCategories.toggle()
                 }
-                .buttonStyle(.plain)
-                .disabled(group.items.isEmpty)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(LusterSemantic.emerald.opacity(0.75))
+                    Text("\(ByteFormat.count(cleanGroups.count, singular: "spotless category", plural: "spotless categories")) · 0 KB")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.52))
+                    Spacer()
+                    Image(systemName: showSpotlessCategories ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.40))
+                }
+                .padding(.horizontal, 13)
+                .padding(.vertical, 9)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color.white.opacity(0.025))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.06), lineWidth: 0.65))
+                )
+            }
+            .buttonStyle(.plain)
 
-                // Category Icon
-                Image(systemName: group.kind.icon)
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundStyle(group.totalBytes > 0 ? vm.themeID.accent : Color.white.opacity(0.32))
-                    .frame(width: 30, height: 30)
-                    .background(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(vm.themeID.accent.opacity(group.totalBytes > 0 ? 0.14 : 0.05))
-                    )
+            if showSpotlessCategories {
+                ForEach(cleanGroups) { group in
+                    categoryCard(group)
+                }
+            }
+        }
+    }
 
-                // Title & Subtitle
-                VStack(alignment: .leading, spacing: 1.5) {
-                    HStack(spacing: 6) {
-                        Text(group.kind.title)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Color.white.opacity(group.items.isEmpty ? 0.45 : 0.94))
-                        if !group.kind.defaultSelected && !group.items.isEmpty {
-                            Text("OPT-IN")
+    // MARK: - Dev Mode: Official CLI Toolchain Pruners
+
+    private var toolchainPrunersStrip: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text("OFFICIAL TOOLCHAIN PRUNERS")
+                .font(.system(size: 9, weight: .bold))
+                .tracking(1.4)
+                .foregroundStyle(theme.accent.opacity(0.80))
+                .padding(.horizontal, 2)
+
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                ForEach(vm.cleanup.toolchainTools) { tool in
+                    let running = vm.cleanup.runningToolchainAction == tool.kind
+                    Button {
+                        Task { await vm.runToolchainAction(tool.kind) }
+                    } label: {
+                        HStack(spacing: 9) {
+                            Image(systemName: tool.kind.icon)
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(tool.isAvailable ? theme.accent : Color.white.opacity(0.32))
+                                .frame(width: 26, height: 26)
+                                .background(RoundedRectangle(cornerRadius: 8).fill((tool.isAvailable ? theme.accent : Color.white).opacity(0.12)))
+
+                            VStack(alignment: .leading, spacing: 1) {
+                                HStack(spacing: 5) {
+                                    Text(tool.kind.title)
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .foregroundStyle(Color.white.opacity(tool.isAvailable ? 0.92 : 0.42))
+                                        .lineLimit(1)
+                                    if let badge = tool.detailBadge {
+                                        let badgeColor: Color = tool.isAvailable
+                                            ? (badge.contains("dead") ? LusterSemantic.amber : LusterSemantic.emerald)
+                                            : Color.white.opacity(0.40)
+                                        Text(badge)
+                                            .font(.system(size: 8.5, weight: .bold))
+                                            .foregroundStyle(badgeColor)
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1)
+                                            .background(Capsule().fill(badgeColor.opacity(0.14)))
+                                    }
+                                }
+                                Text(tool.kind.subtitle)
+                                    .font(.system(size: 9.5, design: .monospaced))
+                                    .foregroundStyle(Color.white.opacity(0.40))
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            if running {
+                                ProgressView().controlSize(.small)
+                            } else if tool.isAvailable {
+                                Image(systemName: "play.circle.fill")
+                                    .font(.system(size: 15))
+                                    .foregroundStyle(theme.accent.opacity(0.85))
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .glassRowSurface(cornerRadius: 12, accent: tool.isAvailable ? theme.accent : .white)
+                    }
+                    .buttonStyle(LusterTactileButtonStyle(scaleAmount: 0.985))
+                    .disabled(!tool.isAvailable || vm.cleanup.runningToolchainAction != nil)
+                }
+            }
+        }
+        .padding(.bottom, 2)
+    }
+
+    // MARK: - Dev Mode: Simulator Runtimes Inspector
+
+    private var simulatorRuntimesCard: some View {
+        let totalRuntimeBytes = vm.cleanup.simulatorRuntimes.reduce(Int64(0)) { $0 + $1.sizeBytes }
+
+        return VStack(spacing: 0) {
+            Button {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                    showRuntimesExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 11) {
+                    Image(systemName: "cpu.fill")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(LusterSemantic.sky)
+                        .frame(width: 30, height: 30)
+                        .background(RoundedRectangle(cornerRadius: 9).fill(LusterSemantic.sky.opacity(0.14)))
+
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        HStack(spacing: 6) {
+                            Text("Xcode Simulator Runtimes")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Color.white.opacity(0.94))
+                            Text("SIMCTL")
                                 .font(.system(size: 8.5, weight: .bold))
                                 .tracking(0.8)
-                                .foregroundStyle(vm.themeID.secondaryAccent)
+                                .foregroundStyle(LusterSemantic.sky)
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1.5)
-                                .background(Capsule().fill(vm.themeID.secondaryAccent.opacity(0.16)))
+                                .background(Capsule().fill(LusterSemantic.sky.opacity(0.16)))
                         }
+                        Text("\(ByteFormat.count(vm.cleanup.simulatorRuntimes.count, singular: "installed runtime")) · Inspect & safely delete unused OS images")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Color.white.opacity(0.45))
+                            .lineLimit(1)
                     }
-                    Text(group.items.isEmpty ? "Clean · 0 items" : "\(group.items.count) items · \(group.kind.subtitle)")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Color.white.opacity(0.45))
-                        .lineLimit(1)
-                }
-
-                Spacer()
-
-                Text(group.totalBytes > 0 ? ByteFormat.string(group.totalBytes) : "0 KB")
-                    .font(.system(size: 13, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(group.selectedBytes > 0 ? Color.white : Color.white.opacity(0.42))
-
-                if !group.items.isEmpty {
-                    Image(systemName: group.isExpanded ? "chevron.up" : "chevron.down")
+                    Spacer()
+                    Text(ByteFormat.string(totalRuntimeBytes))
+                        .font(.system(size: 13, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.white)
+                    Image(systemName: showRuntimesExpanded ? "chevron.up" : "chevron.down")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(Color.white.opacity(0.46))
                         .frame(width: 20)
                 }
+                .padding(.horizontal, 13)
+                .padding(.vertical, 11)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if showRuntimesExpanded {
+                Divider().overlay(Color.white.opacity(0.07))
+                VStack(spacing: 0) {
+                    ForEach(vm.cleanup.simulatorRuntimes) { rt in
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(rt.displayName)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(Color.white.opacity(0.90))
+                                Text("\(rt.state) · \(rt.id)")
+                                    .font(.system(size: 9.5, design: .monospaced))
+                                    .foregroundStyle(Color.white.opacity(0.38))
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            Spacer()
+                            Text(ByteFormat.string(rt.sizeBytes))
+                                .font(.system(size: 11, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(Color.white.opacity(0.75))
+
+                            if vm.cleanup.deletingRuntimeID == rt.id {
+                                ProgressView().controlSize(.small)
+                            } else if rt.isDeletable {
+                                Button {
+                                    runtimeToDelete = rt
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(LusterSemantic.coral)
+                                        .frame(width: 22, height: 22)
+                                        .background(Circle().fill(LusterSemantic.coral.opacity(0.14)))
+                                }
+                                .buttonStyle(.plain)
+                                .help("Delete Simulator Runtime via simctl…")
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .fill(Color.white.opacity(showRuntimesExpanded ? 0.065 : 0.04))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .strokeBorder(LusterSemantic.sky.opacity(0.24), lineWidth: 0.8)
+                )
+        )
+    }
+
+    // MARK: - Expandable Category Card
+
+    private func categoryCard(_ group: CleanCategoryGroup) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 11) {
+                Button {
+                    vm.cleanup.toggleCategorySelection(group.kind, inDev: isDevMode)
+                } label: {
+                    Image(systemName: group.allSelected ? "checkmark.circle.fill" : (group.selectedCount > 0 ? "minus.circle.fill" : "circle"))
+                        .font(.system(size: 16))
+                        .foregroundStyle(group.selectedCount > 0 ? theme.accent : Color.white.opacity(0.30))
+                }
+                .buttonStyle(.plain)
+                .disabled(group.items.isEmpty)
+                .accessibilityLabel("Toggle \(group.kind.title)")
+
+                Button {
+                    guard !group.items.isEmpty else { return }
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                        vm.cleanup.toggleCategoryExpanded(group.kind, inDev: isDevMode)
+                    }
+                } label: {
+                    HStack(spacing: 11) {
+                        Image(systemName: group.kind.icon)
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(group.totalBytes > 0 ? theme.accent : Color.white.opacity(0.32))
+                            .frame(width: 30, height: 30)
+                            .background(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .fill(theme.accent.opacity(group.totalBytes > 0 ? 0.14 : 0.05))
+                            )
+
+                        VStack(alignment: .leading, spacing: 1.5) {
+                            HStack(spacing: 6) {
+                                Text(group.kind.title)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Color.white.opacity(group.items.isEmpty ? 0.45 : 0.94))
+                                if !group.kind.defaultSelected && !group.items.isEmpty {
+                                    Text("OPT-IN")
+                                        .font(.system(size: 8.5, weight: .bold))
+                                        .tracking(0.8)
+                                        .foregroundStyle(LusterSemantic.amber)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1.5)
+                                        .background(Capsule().fill(LusterSemantic.amber.opacity(0.16)))
+                                }
+                            }
+                            Text(
+                                group.items.isEmpty
+                                    ? "Clean · 0 items"
+                                    : "\(ByteFormat.count(group.items.count, singular: "item")) · \(group.kind.subtitle)"
+                            )
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Color.white.opacity(0.45))
+                            .lineLimit(1)
+                        }
+
+                        Spacer()
+
+                        Text(ByteFormat.string(group.totalBytes))
+                            .font(.system(size: 13, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(group.selectedBytes > 0 ? Color.white : Color.white.opacity(0.42))
+
+                        if !group.items.isEmpty {
+                            Image(systemName: group.isExpanded ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(Color.white.opacity(0.46))
+                                .frame(width: 20)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(group.items.isEmpty)
             }
             .padding(.horizontal, 13)
             .padding(.vertical, 11)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                guard !group.items.isEmpty else { return }
-                vm.toggleCategoryExpanded(group.kind, inDev: isDevMode)
-            }
 
             if group.isExpanded && !group.items.isEmpty {
                 Divider().overlay(Color.white.opacity(0.07))
-                VStack(spacing: 0) {
-                    ForEach(group.items.prefix(40)) { item in
+                LazyVStack(spacing: 0) {
+                    ForEach(group.items) { item in
                         HStack(spacing: 9) {
                             Button {
-                                vm.toggleItemSelection(itemID: item.id, category: group.kind, inDev: isDevMode)
+                                vm.cleanup.toggleItemSelection(itemID: item.id, category: group.kind, inDev: isDevMode)
                             } label: {
                                 Image(systemName: item.isSelected ? "checkmark.square.fill" : "square")
                                     .font(.system(size: 13))
-                                    .foregroundStyle(item.isSelected ? vm.themeID.accent : Color.white.opacity(0.28))
+                                    .foregroundStyle(item.isSelected ? theme.accent : Color.white.opacity(0.28))
                             }
                             .buttonStyle(.plain)
 
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(item.name)
-                                    .font(.system(size: 11.5, weight: .medium))
-                                    .foregroundStyle(Color.white.opacity(0.88))
-                                    .lineLimit(1)
-                                Text(item.path.replacingOccurrences(of: FileManager.default.homeDirectoryForCurrentUser.path, with: "~"))
+                            VStack(alignment: .leading, spacing: 1.5) {
+                                HStack(spacing: 6) {
+                                    Text(item.name)
+                                        .font(.system(size: 11.5, weight: .medium))
+                                        .foregroundStyle(Color.white.opacity(0.88))
+                                        .lineLimit(1)
+                                    if item.category == .projectBuildArtifacts, let days = item.idleDays, days >= 7 {
+                                        Text("\(days)d idle")
+                                            .font(.system(size: 8.5, weight: .bold))
+                                            .monospacedDigit()
+                                            .foregroundStyle(days >= 30 ? LusterSemantic.amber : Color.white.opacity(0.55))
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1)
+                                            .background(Capsule().fill((days >= 30 ? LusterSemantic.amber : Color.white).opacity(0.14)))
+                                    }
+                                    if let warning = item.warningNote {
+                                        Text(warning)
+                                            .font(.system(size: 9, weight: .medium))
+                                            .foregroundStyle(LusterSemantic.amber)
+                                            .padding(.horizontal, 5.5)
+                                            .padding(.vertical, 1)
+                                            .background(Capsule().fill(LusterSemantic.amber.opacity(0.14)))
+                                            .lineLimit(1)
+                                    }
+                                }
+                                Text(ByteFormat.abbreviateHome(item.path))
                                     .font(.system(size: 9.5, design: .monospaced))
                                     .foregroundStyle(Color.white.opacity(0.36))
                                     .lineLimit(1)
@@ -378,17 +786,29 @@ struct JunkCleanupStudioView: View {
 
                             Spacer()
 
-                            Text(ByteFormat.string(item.sizeBytes))
+                            Text(ByteFormat.string(item.sizeBytes, approximate: item.isApproximate))
                                 .font(.system(size: 11, weight: .medium))
                                 .monospacedDigit()
-                                .foregroundStyle(Color.white.opacity(0.70))
+                                .foregroundStyle(Color.white.opacity(0.72))
+
+                            Button {
+                                vm.excludeFromScans(path: item.path, name: item.name)
+                            } label: {
+                                Image(systemName: "eye.slash")
+                                    .font(.system(size: 9.5))
+                                    .foregroundStyle(Color.white.opacity(0.45))
+                                    .frame(width: 22, height: 22)
+                                    .background(Circle().fill(Color.white.opacity(0.05)))
+                            }
+                            .buttonStyle(.plain)
+                            .help("Never Clean — exclude from future scans")
 
                             Button {
                                 vm.revealInFinder(item.path)
                             } label: {
                                 Image(systemName: "folder")
                                     .font(.system(size: 10.5))
-                                    .foregroundStyle(Color.white.opacity(0.50))
+                                    .foregroundStyle(Color.white.opacity(0.55))
                                     .frame(width: 22, height: 22)
                                     .background(Circle().fill(Color.white.opacity(0.06)))
                             }
@@ -397,6 +817,14 @@ struct JunkCleanupStudioView: View {
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 7)
+                        .contextMenu {
+                            Button("Reveal in Finder") {
+                                vm.revealInFinder(item.path)
+                            }
+                            Button("Never Clean (Exclude from Future Scans)") {
+                                vm.excludeFromScans(path: item.path, name: item.name)
+                            }
+                        }
                     }
                 }
                 .padding(.vertical, 4)
@@ -408,7 +836,7 @@ struct JunkCleanupStudioView: View {
                 .overlay(
                     RoundedRectangle(cornerRadius: 15, style: .continuous)
                         .strokeBorder(
-                            group.selectedBytes > 0 ? vm.themeID.accent.opacity(0.26) : Color.white.opacity(0.07),
+                            group.selectedBytes > 0 ? theme.accent.opacity(0.28) : Color.white.opacity(0.07),
                             lineWidth: 0.8
                         )
                 )

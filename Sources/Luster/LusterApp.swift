@@ -1,7 +1,11 @@
 import AppKit
+import LusterCore
 import SwiftUI
 
+@MainActor
 final class LusterAppDelegate: NSObject, NSApplicationDelegate {
+    var onOpenURLs: (([URL]) -> Void)?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         if CommandLine.arguments.contains("--export-screenshots") {
             NSApp.setActivationPolicy(.accessory)
@@ -20,6 +24,15 @@ final class LusterAppDelegate: NSObject, NSApplicationDelegate {
         sender.activate(ignoringOtherApps: true)
         return true
     }
+
+    /// Supports dragging `.app` bundles or folders directly onto the Luster Dock icon.
+    func application(_ sender: NSApplication, open urls: [URL]) {
+        sender.activate(ignoringOtherApps: true)
+        for window in sender.windows where window.canBecomeMain {
+            window.makeKeyAndOrderFront(nil)
+        }
+        onOpenURLs?(urls)
+    }
 }
 
 @main
@@ -28,15 +41,22 @@ struct LusterApp: App {
     @State private var vm = LusterViewModel()
 
     var body: some Scene {
-        WindowGroup("Luster", id: "main") {
+        Window("Luster", id: "main") {
             MainView(vm: vm)
-                .frame(minWidth: 920, minHeight: 620)
+                .frame(minWidth: 960, minHeight: 640)
                 .onAppear {
+                    appDelegate.onOpenURLs = { urls in
+                        Task { await vm.handleDroppedURLs(urls) }
+                    }
+                    vm.setMainWindowVisible(true)
                     _ = ScreenshotExporter.runIfRequested(vm: vm)
+                }
+                .onDisappear {
+                    vm.setMainWindowVisible(false)
                 }
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 980, height: 680)
+        .defaultSize(width: 1000, height: 700)
         .commands {
             CommandGroup(replacing: .appSettings) {
                 Button("Studio Preferences…") {
@@ -47,7 +67,24 @@ struct LusterApp: App {
                 .keyboardShortcut(",", modifiers: .command)
             }
 
+            CommandGroup(replacing: .undoRedo) {
+                Button("Undo Last Trash") {
+                    Task { await vm.undoLastTrash() }
+                }
+                .keyboardShortcut("z", modifiers: .command)
+                .disabled(vm.bannerUndoBatch == nil)
+            }
+
             CommandMenu("Studio") {
+                Button("Command Palette…") {
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        vm.isShowingCommandPalette.toggle()
+                    }
+                }
+                .keyboardShortcut("k", modifiers: .command)
+
+                Divider()
+
                 Button("Run Smart Care Scan") {
                     vm.selectedTab = .smartCare
                     vm.isShowingSettings = false
@@ -62,19 +99,40 @@ struct LusterApp: App {
                 }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
 
+                Button("Filter Applications") {
+                    vm.isShowingSettings = false
+                    vm.selectedTab = .apps
+                    vm.focusAppSearchTrigger += 1
+                }
+                .keyboardShortcut("f", modifiers: .command)
+
+                Divider()
+
+                Button("Space Lens Back") {
+                    Task { await vm.navigateSpaceLensBack() }
+                }
+                .keyboardShortcut("[", modifiers: .command)
+                .disabled(vm.selectedTab != .spaceLens || vm.spaceLens.backStack.isEmpty)
+
+                Button("Space Lens Forward") {
+                    Task { await vm.navigateSpaceLensForward() }
+                }
+                .keyboardShortcut("]", modifiers: .command)
+                .disabled(vm.selectedTab != .spaceLens || vm.spaceLens.forwardStack.isEmpty)
+
                 Button("Empty Trash…") {
                     vm.showEmptyTrashConfirmation = true
                 }
                 .keyboardShortcut(.delete, modifiers: [.command, .shift])
-                .disabled(vm.trashItemCount == 0)
+                .disabled(vm.cleanup.trashItemCount == 0)
 
                 Divider()
 
-                Toggle("Translucent Desktop Glass", isOn: $vm.isTranslucentGlass)
-                    .keyboardShortcut("g", modifiers: .command)
+                Toggle("Translucent Desktop Glass", isOn: Bindable(vm.prefs).isTranslucentGlass)
+                    .keyboardShortcut("g", modifiers: [.command, .option])
 
-                Toggle("Completion Chimes", isOn: $vm.soundEnabled)
-                    .keyboardShortcut("m", modifiers: .command)
+                Toggle("Completion Chimes", isOn: Bindable(vm.prefs).soundEnabled)
+                    .keyboardShortcut("m", modifiers: [.command, .option])
 
                 Divider()
 
@@ -93,8 +151,11 @@ struct LusterApp: App {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "sparkles")
-                Text(vm.menuBarLabel)
-                    .monospacedDigit()
+                let text = vm.menuBarLabel
+                if !text.isEmpty {
+                    Text(text)
+                        .monospacedDigit()
+                }
             }
         }
         .menuBarExtraStyle(.window)

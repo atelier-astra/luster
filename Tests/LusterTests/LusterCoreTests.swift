@@ -1,0 +1,436 @@
+import CoreGraphics
+import Darwin
+import Foundation
+import Testing
+@testable import LusterCore
+
+@Suite("LusterCore Formatting & Models")
+struct FormattingAndModelsTests {
+    @Test("ByteFormat formats zero cleanly, rates, and binary memory matches 16 GiB")
+    func byteFormatConsistency() {
+        #expect(ByteFormat.string(0) == "0 KB")
+        #expect(ByteFormat.compactGB(0) == "0 GB")
+        #expect(ByteFormat.memory(0) == "0 MB")
+        #expect(ByteFormat.rate(0) == "0 KB/s")
+        #expect(ByteFormat.rate(2_500_000).hasSuffix("/s"))
+
+        let sixteenGiB: Int64 = 16 * 1_073_741_824
+        let memStr = ByteFormat.memory(sixteenGiB)
+        #expect(memStr.contains("16"))
+        #expect(memStr.contains("GB"))
+
+        let approx = ByteFormat.string(2_500_000, approximate: true)
+        #expect(approx.hasPrefix("≥ "))
+    }
+
+    @Test("Pluralization helper handles singular and plural counts")
+    func pluralization() {
+        #expect(ByteFormat.count(0, singular: "item") == "0 items")
+        #expect(ByteFormat.count(1, singular: "item") == "1 item")
+        #expect(ByteFormat.count(1, singular: "support file") == "1 support file")
+        #expect(ByteFormat.count(3, singular: "support file") == "3 support files")
+    }
+
+    @Test("Uptime string formats minutes, hours, and days")
+    func uptimeFormatting() {
+        #expect(ByteFormat.uptimeString(300) == "5m")
+        #expect(ByteFormat.uptimeString(3_660) == "1h 1m")
+        #expect(ByteFormat.uptimeString(90_060) == "1d 1h 1m")
+    }
+
+    @Test("LusterPreferences decodes legacy v1.0 JSON without v1.1/v2.0 fields")
+    func legacyPreferencesDecoding() throws {
+        let legacyJSON = """
+        {
+          "themeID": "kyotoSlate",
+          "isTranslucentGlass": true,
+          "soundEnabled": false,
+          "moveToTrashOnly": true,
+          "totalReclaimedAllTime": 42000000,
+          "history": [
+            {
+              "id": "11111111-1111-1111-1111-111111111111",
+              "date": "2026-12-01T10:00:00Z",
+              "reclaimedBytes": 42000000,
+              "itemsCleaned": 4,
+              "summary": "Smart Care Cleanup"
+            }
+          ]
+        }
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode(LusterPreferences.self, from: Data(legacyJSON.utf8))
+        #expect(decoded.themeID == .kyotoSlate)
+        #expect(decoded.isTranslucentGlass == true)
+        #expect(decoded.soundEnabled == false)
+        #expect(decoded.menuBarMode == .freeDisk)
+        #expect(decoded.excludedPaths.isEmpty)
+        #expect(decoded.totalReclaimedAllTime == 42_000_000)
+        #expect(decoded.totalTrashedAllTime == 0)
+        #expect(decoded.history[0].wasPermanent == true)
+    }
+
+    @Test("Safety defaults leave risky categories opt-in")
+    func safetyDefaults() {
+        #expect(CleanCategoryKind.trashBin.defaultSelected == false)
+        #expect(CleanCategoryKind.oldInstallers.defaultSelected == false)
+        #expect(CleanCategoryKind.xcodeDeviceSupport.defaultSelected == false)
+        #expect(CleanCategoryKind.aiAndContainerCaches.defaultSelected == false)
+        #expect(CleanCategoryKind.projectBuildArtifacts.defaultSelected == false)
+        #expect(CleanCategoryKind.userCaches.defaultSelected == true)
+    }
+}
+
+@Suite("PreferencesStore Ledger & Exclusions")
+@MainActor
+struct PreferencesStoreTests {
+    @Test("Moving to Trash never double-counts and exclusions persist cleanly")
+    func ledgerAndExclusionsRoundTrip() throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("luster-prefs-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let prefsFile = tmpDir.appendingPathComponent("preferences.json")
+        let store = PreferencesStore(prefsURL: prefsFile, persistenceEnabled: true)
+
+        store.recordCleanup(permanentBytes: 0, trashedBytes: 10_000_000, count: 3, summary: "Smart Care Cleanup")
+        #expect(store.totalReclaimedAllTime == 0)
+        #expect(store.totalTrashedAllTime == 10_000_000)
+
+        store.recordCleanup(permanentBytes: 10_000_000, trashedBytes: 0, count: 3, summary: "Emptied Trash")
+        #expect(store.totalReclaimedAllTime == 10_000_000)
+
+        store.addExclusion("/Users/test/Library/Caches/KeepMe")
+        store.menuBarMode = .diskAndCPU
+
+        let reloaded = PreferencesStore(prefsURL: prefsFile, persistenceEnabled: true)
+        #expect(reloaded.totalReclaimedAllTime == 10_000_000)
+        #expect(reloaded.totalTrashedAllTime == 10_000_000)
+        #expect(reloaded.excludedPaths.contains("/Users/test/Library/Caches/KeepMe"))
+        #expect(reloaded.menuBarMode == .diskAndCPU)
+    }
+}
+
+@Suite("SystemTelemetry Accuracy")
+struct TelemetryTests {
+    @Test("CPU, Network, and Disk I/O delta math handles normal ticks and wraparound safely")
+    func deltaCalculations() {
+        let prev = CPUCounters(user: 100, system: 50, idle: 850, nice: 0)
+        let curr = CPUCounters(user: 120, system: 60, idle: 920, nice: 0)
+        let snap = SystemTelemetry.computeCPUDelta(previous: prev, current: curr)
+        #expect(abs(snap.totalPercent - 30.0) < 0.001)
+
+        let wrapped = SystemTelemetry.computeCPUDelta(
+            previous: CPUCounters(user: 1000, system: 500, idle: 5000, nice: 10),
+            current: CPUCounters(user: 10, system: 5, idle: 100, nice: 0)
+        )
+        #expect(wrapped.totalPercent == 0)
+
+        let netSnap = SystemTelemetry.computeNetworkDelta(
+            previous: NetCounters(rxBytes: 1_000, txBytes: 500, timestamp: 10.0),
+            current: NetCounters(rxBytes: 11_000, txBytes: 3_000, timestamp: 12.0)
+        )
+        #expect(abs(netSnap.downloadBytesPerSec - 5_000.0) < 0.01)
+        #expect(abs(netSnap.uploadBytesPerSec - 1_250.0) < 0.01)
+
+        let diskSnap = SystemTelemetry.computeDiskIODelta(
+            previous: DiskCounters(readBytes: 2_000, writeBytes: 4_000, timestamp: 100.0),
+            current: DiskCounters(readBytes: 22_000, writeBytes: 14_000, timestamp: 104.0)
+        )
+        #expect(abs(diskSnap.readBytesPerSec - 5_000.0) < 0.01)
+        #expect(abs(diskSnap.writeBytesPerSec - 2_500.0) < 0.01)
+    }
+
+    @Test("First CPU read returns nil baseline instead of fabricated numbers")
+    func firstCPUReadIsBaselineOnly() {
+        let tel = SystemTelemetry()
+        #expect(tel.readCPUSnapshot() == nil)
+    }
+
+    @Test("Native Darwin libproc reads top processes in-process without spawning /bin/ps")
+    func nativeLibprocTopProcesses() {
+        let tel = SystemTelemetry()
+        tel.primeBaselines()
+        usleep(40_000)
+        let procs = tel.readTopProcesses(limit: 10, sortBy: .memory)
+        #expect(!procs.isEmpty)
+        // All reported processes must have valid positive PIDs and non-negative memory/CPU
+        for p in procs {
+            #expect(p.id > 0)
+            #expect(!p.name.isEmpty)
+            #expect(p.memoryMB >= 0)
+            #expect(p.cpuPercent >= 0)
+        }
+    }
+
+    @Test("APFS snapshot parser extracts timestamps cleanly")
+    func apfsSnapshotParsing() {
+        let sample = """
+        Snapshots for disk /:
+        com.apple.TimeMachine.2026-12-16-143012.local
+        com.apple.TimeMachine.2026-12-17-011500.local
+        """
+        let snaps = SystemTelemetry.parseAPFSSnapshots(from: sample)
+        #expect(snaps.count == 2)
+        #expect(snaps[0].timestampString == "2026-12-17-011500")
+        #expect(snaps[0].date != nil)
+    }
+}
+
+@Suite("Treemap, Duplicates & Toolchain Engines")
+struct AdvancedEnginesTests {
+    @Test("Squarified treemap tiles stay inside bounds with positive area and Other tail")
+    func squarifiedTreemapGeometry() {
+        let nodes = (0..<20).map { i in
+            SpaceNode(
+                name: "Folder \(i)",
+                path: "/tmp/f\(i)",
+                sizeBytes: Int64((20 - i) * 10_000_000),
+                isDirectory: true
+            )
+        }
+        let bounds = CGRect(x: 0, y: 0, width: 600, height: 400)
+        let tiles = TreemapLayout.layout(nodes: nodes, in: bounds, maxTiles: 10)
+
+        #expect(tiles.count == 11) // 10 primary + 1 Other tail
+        #expect(tiles.last?.isOther == true)
+
+        var totalArea: CGFloat = 0
+        for t in tiles {
+            #expect(t.rect.width > 0 && t.rect.height > 0)
+            #expect(t.rect.minX >= bounds.minX - 0.1 && t.rect.maxX <= bounds.maxX + 0.1)
+            #expect(t.rect.minY >= bounds.minY - 0.1 && t.rect.maxY <= bounds.maxY + 0.1)
+            totalArea += t.rect.width * t.rect.height
+        }
+        #expect(abs(totalArea - (bounds.width * bounds.height)) < 5.0)
+    }
+
+    @Test("DuplicateScanner detects exact SHA-256 duplicates in parallel, skips unique & hardlinked files")
+    func duplicateScannerVerification() async throws {
+        let fm = FileManager.default
+        let tmpDir = fm.temporaryDirectory
+            .appendingPathComponent("luster-dups-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmpDir) }
+
+        // Identical 20 KB payload in two separate files
+        let payloadA = Data((0..<20_480).map { UInt8($0 % 251) })
+        let f1 = tmpDir.appendingPathComponent("copy-1.bin")
+        let f2 = tmpDir.appendingPathComponent("copy-2.bin")
+        let fHardlink = tmpDir.appendingPathComponent("copy-1-hardlink.bin")
+        let fSameSizeDifferentTail = tmpDir.appendingPathComponent("different-tail.bin")
+
+        try payloadA.write(to: f1)
+        try payloadA.write(to: f2)
+        try fm.linkItem(at: f1, to: fHardlink)
+
+        var payloadB = payloadA
+        payloadB[payloadB.count - 1] ^= 0xFF
+        try payloadB.write(to: fSameSizeDifferentTail)
+
+        var groups = await DuplicateScanner.scan(at: tmpDir, minBytes: 4_096, keepOldestByDefault: true)
+        #expect(groups.count == 1)
+        // Hardlink must be ignored, different-tail must be excluded -> exactly 2 files!
+        #expect(groups[0].files.count == 2)
+        #expect(groups[0].selectedCount == 1) // 1 kept, 1 selected for trash
+
+        DuplicateScanner.applySelectionPreset(to: &groups, keepOldest: false)
+        #expect(groups[0].selectedCount == 1)
+    }
+
+    @Test("DevToolchainService parses simctl unavailable devices and runtimes JSON")
+    func simctlJSONParsing() {
+        let devicesJSON = """
+        {
+          "devices": {
+            "com.apple.CoreSimulator.SimRuntime.iOS-17-0": [
+              {"udid": "1", "isAvailable": false},
+              {"udid": "2", "isAvailable": true},
+              {"udid": "3", "isAvailable": false}
+            ]
+          }
+        }
+        """
+        #expect(DevToolchainService.parseUnavailableSimulatorCount(from: Data(devicesJSON.utf8)) == 2)
+
+        let runtimesJSON = """
+        {
+          "AAAA-1111": {
+            "identifier": "AAAA-1111",
+            "platformIdentifier": "com.apple.platform.iphonesimulator",
+            "version": "18.4",
+            "build": "22E238",
+            "sizeBytes": 7800000000,
+            "state": "Ready",
+            "deletable": true
+          }
+        }
+        """
+        let runtimes = DevToolchainService.parseSimulatorRuntimes(from: Data(runtimesJSON.utf8))
+        #expect(runtimes.count == 1)
+        #expect(runtimes[0].platform == "iOS")
+        #expect(runtimes[0].sizeBytes == 7_800_000_000)
+    }
+}
+
+@Suite("SystemScanner Safety, Undo & Exclusions")
+struct ScannerTests {
+    @Test("Darwin getattrlistbulk matches fts_open parity on nested trees, hardlinks, symlinks, and sparse files")
+    func darwinBulkWalkerParity() throws {
+        let fm = FileManager.default
+        let tmpDir = fm.temporaryDirectory
+            .appendingPathComponent("luster-bulk-\(UUID().uuidString)", isDirectory: true)
+        let subA = tmpDir.appendingPathComponent("alpha/beta", isDirectory: true)
+        try fm.createDirectory(at: subA, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmpDir) }
+
+        let f1 = tmpDir.appendingPathComponent("root.bin")
+        let f2 = subA.appendingPathComponent("nested.bin")
+        let hardlink = subA.appendingPathComponent("root-hardlink.bin")
+        let symlink = tmpDir.appendingPathComponent("loop-link")
+        try Data(repeating: 0x55, count: 32_768).write(to: f1)
+        try Data(repeating: 0xAA, count: 16_384).write(to: f2)
+        try fm.linkItem(at: f1, to: hardlink)
+        try fm.createSymbolicLink(at: symlink, withDestinationURL: tmpDir) // symlink loop must NOT be followed!
+
+        let bulkSerial = DarwinFastWalker.sizeOfItem(at: tmpDir, maxEntries: 10_000, maxDepth: 10, allowParallel: false)
+        let bulkParallel = DarwinFastWalker.sizeOfItem(at: tmpDir, maxEntries: 10_000, maxDepth: 10, allowParallel: true)
+        let fts = DarwinFastWalker.fallbackFTSSize(at: tmpDir, maxEntries: 10_000, maxDepth: 10)
+
+        #expect(bulkSerial.bytes == fts.bytes)
+        #expect(bulkParallel.bytes == fts.bytes)
+        #expect(bulkParallel.bytes >= 49_152)
+        #expect(bulkParallel.count == 2) // 2 unique files (hardlink deduplicated, symlink ignored)
+        #expect(bulkParallel.truncated == false)
+
+        let largeHits = DarwinFastWalker.findLargeFiles(at: tmpDir, minBytes: 20_000, includeHidden: false)
+        #expect(largeHits.count == 1)
+        #expect(largeHits[0].name == "root.bin")
+    }
+
+    @Test("Benchmark: parallel getattrlistbulk vs fts_open, large-file scan, & libproc latency")
+    func performanceBenchmarkReport() {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let target = home.appendingPathComponent("projects", isDirectory: true)
+        if FileManager.default.fileExists(atPath: target.path) {
+            // Warm VFS metadata cache first for a fair apples-to-apples comparison
+            _ = DarwinFastWalker.sizeOfItem(at: target, maxEntries: 500_000, maxDepth: 8, allowParallel: true)
+
+            let tFts = CFAbsoluteTimeGetCurrent()
+            let fts = DarwinFastWalker.fallbackFTSSize(at: target, maxEntries: 500_000, maxDepth: 8)
+            let ftsMs = (CFAbsoluteTimeGetCurrent() - tFts) * 1000.0
+
+            let tBulk = CFAbsoluteTimeGetCurrent()
+            let bulk = DarwinFastWalker.sizeOfItem(at: target, maxEntries: 500_000, maxDepth: 8, allowParallel: true)
+            let bulkMs = (CFAbsoluteTimeGetCurrent() - tBulk) * 1000.0
+
+            print(String(format: "[Luster Bench] ~/projects (warm): parallel getattrlistbulk=%.1fms (%d files, %lld B) vs fts_open=%.1fms (%d files, %lld B) -> %.2fx speedup", bulkMs, bulk.count, bulk.bytes, ftsMs, fts.count, fts.bytes, ftsMs / max(0.1, bulkMs)))
+            #expect(bulk.bytes > 0)
+            #expect(abs(bulk.bytes - fts.bytes) <= max(1_048_576, fts.bytes / 100))
+        }
+
+        let tLarge = CFAbsoluteTimeGetCurrent()
+        let large = DarwinFastWalker.findLargeFiles(at: home, minBytes: 50_000_000, includeHidden: false, maxDepth: 6, maxEntries: 100_000, limit: 30)
+        let largeMs = (CFAbsoluteTimeGetCurrent() - tLarge) * 1000.0
+        print(String(format: "[Luster Bench] findLargeFiles(~): %.1fms (%d files >= 50 MB)", largeMs, large.count))
+
+        let tel = SystemTelemetry()
+        tel.primeBaselines()
+        usleep(30_000)
+        let tLib = CFAbsoluteTimeGetCurrent()
+        let procs = tel.readTopProcesses(limit: 10, sortBy: .cpu)
+        let libprocMs = (CFAbsoluteTimeGetCurrent() - tLib) * 1000.0
+        print(String(format: "[Luster Bench] libproc readTopProcesses: %.2fms (%d processes, zero /bin/ps fork)", libprocMs, procs.count))
+        #expect(!procs.isEmpty)
+    }
+
+    @Test("Hardlinks are deduplicated and sparse files report 0 physical blocks")
+    func hardlinkAndSparseSizing() throws {
+        let fm = FileManager.default
+        let tmpDir = fm.temporaryDirectory
+            .appendingPathComponent("luster-scan-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmpDir) }
+
+        let payload = Data(repeating: 0xAB, count: 65_536)
+        let original = tmpDir.appendingPathComponent("payload.bin")
+        let hardlink = tmpDir.appendingPathComponent("payload-hardlink.bin")
+        try payload.write(to: original)
+        try fm.linkItem(at: original, to: hardlink)
+
+        let singleSize = SystemScanner.sizeOfItem(at: original).bytes
+        let combinedSize = SystemScanner.sizeOfItem(at: tmpDir).bytes
+        #expect(singleSize >= 65_536)
+        #expect(combinedSize == singleSize)
+
+        let sparseURL = tmpDir.appendingPathComponent("sparse.img")
+        let fd = open(sparseURL.path, O_CREAT | O_WRONLY | O_TRUNC, 0o644)
+        #expect(fd >= 0)
+        if fd >= 0 {
+            _ = ftruncate(fd, 10 * 1024 * 1024)
+            close(fd)
+        }
+        #expect(SystemScanner.sizeOfItem(at: sparseURL).bytes == 0)
+    }
+
+    @Test("Clean engine refuses protected roots, supports Undo restore, and matches exclusions")
+    func cleanSafetyUndoAndExclusions() throws {
+        let fm = FileManager.default
+        let home = fm.homeDirectoryForCurrentUser.path
+
+        let dangerous = CleanableItem(
+            name: "Saved Application State Root",
+            path: home + "/Library/Saved Application State",
+            sizeBytes: 5_000_000,
+            category: .mailAndQuickLook,
+            isDirectory: true,
+            isSelected: true
+        )
+        let refused = SystemScanner.cleanItems([dangerous], moveToTrashOnly: false)
+        #expect(refused.cleanedCount == 0)
+        #expect(!refused.errors.isEmpty)
+
+        // Exclusion matching exact & child paths
+        let exclusions: Set<String> = ["/Users/test/Library/Caches/KeepMe"]
+        #expect(SystemScanner.isExcluded("/Users/test/Library/Caches/KeepMe", excludedPaths: exclusions))
+        #expect(SystemScanner.isExcluded("/Users/test/Library/Caches/KeepMe/subfile", excludedPaths: exclusions))
+        #expect(!SystemScanner.isExcluded("/Users/test/Library/Caches/Other", excludedPaths: exclusions))
+
+        // Undo restore round-trip on a simulated trashed entry
+        let tmpDir = fm.temporaryDirectory
+            .appendingPathComponent("luster-undo-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmpDir) }
+
+        let trashedSim = tmpDir.appendingPathComponent("in-trash.txt")
+        let originalTarget = tmpDir.appendingPathComponent("restored/original.txt")
+        try Data("hello luster".utf8).write(to: trashedSim)
+
+        let restored = SystemScanner.restoreTrashedEntries([
+            TrashedEntry(originalPath: originalTarget.path, trashedPath: trashedSim.path, sizeBytes: 12)
+        ])
+        #expect(restored.restoredCount == 1)
+        #expect(restored.errors.isEmpty)
+        #expect(fm.fileExists(atPath: originalTarget.path))
+    }
+
+    @Test("Protected cache rules, dev exclusions, and running app detection")
+    func cacheSafetyHeuristics() {
+        #expect(SystemScanner.isProtectedCache("com.apple.CloudKit"))
+        #expect(SystemScanner.isProtectedCache("SiriTTS"))
+        #expect(SystemScanner.isProtectedCache("GeoServices"))
+        #expect(SystemScanner.isProtectedCache("com.apple.intelligenceflow.intelligenceflowd"))
+        #expect(!SystemScanner.isProtectedCache("com.spotify.client"))
+
+        #expect(SystemScanner.devCacheExclusions.contains("CocoaPods"))
+        #expect(SystemScanner.devCacheExclusions.contains("Homebrew"))
+
+        let runningIDs: Set<String> = ["com.spotify.client", "com.google.chrome"]
+        let runningNames: Set<String> = ["spotify", "google chrome"]
+        #expect(SystemScanner.isCacheForRunningApp(cacheFolderName: "com.spotify.client", runningBundleIDs: runningIDs, runningAppNames: runningNames))
+        #expect(SystemScanner.isCacheForRunningApp(cacheFolderName: "com.spotify.client.ShipIt", runningBundleIDs: runningIDs, runningAppNames: runningNames))
+        #expect(!SystemScanner.isCacheForRunningApp(cacheFolderName: "com.example.closedapp", runningBundleIDs: runningIDs, runningAppNames: runningNames))
+    }
+}

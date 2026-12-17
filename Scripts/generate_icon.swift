@@ -20,16 +20,22 @@ func renderIcon(pixelSize: Int) -> Data? {
         samplesPerPixel: 4,
         hasAlpha: true,
         isPlanar: false,
-        colorSpaceName: .deviceRGB,
+        colorSpaceName: .calibratedRGB,
         bytesPerRow: 0,
         bitsPerPixel: 0
     ) else { return nil }
 
     NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+
     guard let nsCtx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
     NSGraphicsContext.current = nsCtx
     let ctx = nsCtx.cgContext
-    let cs = CGColorSpaceCreateDeviceRGB()
+    let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+
+    func srgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> CGColor {
+        CGColor(colorSpace: cs, components: [r, g, b, a]) ?? CGColor(red: r, green: g, blue: b, alpha: a)
+    }
 
     // macOS squircle inset
     let margin = size * 0.092
@@ -39,9 +45,9 @@ func renderIcon(pixelSize: Int) -> Data? {
 
     // Soft outer drop shadow
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -size * 0.018), blur: size * 0.04, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.45))
+    ctx.setShadow(offset: CGSize(width: 0, height: -size * 0.018), blur: size * 0.04, color: srgb(0, 0, 0, 0.45))
     ctx.addPath(cardPath)
-    ctx.setFillColor(CGColor(red: 0.027, green: 0.043, blue: 0.071, alpha: 1))
+    ctx.setFillColor(srgb(0.027, 0.043, 0.071, 1))
     ctx.fillPath()
     ctx.restoreGState()
 
@@ -54,9 +60,9 @@ func renderIcon(pixelSize: Int) -> Data? {
     if let bg = CGGradient(
         colorsSpace: cs,
         colors: [
-            CGColor(red: 0.055, green: 0.088, blue: 0.155, alpha: 1),
-            CGColor(red: 0.032, green: 0.050, blue: 0.090, alpha: 1),
-            CGColor(red: 0.020, green: 0.030, blue: 0.055, alpha: 1)
+            srgb(0.055, 0.088, 0.155, 1),
+            srgb(0.032, 0.050, 0.090, 1),
+            srgb(0.020, 0.030, 0.055, 1)
         ] as CFArray,
         locations: [0, 0.55, 1]
     ) {
@@ -69,9 +75,9 @@ func renderIcon(pixelSize: Int) -> Data? {
     if let glow = CGGradient(
         colorsSpace: cs,
         colors: [
-            CGColor(red: 0.247, green: 0.949, blue: 1.0, alpha: 0.36),
-            CGColor(red: 0.247, green: 0.949, blue: 1.0, alpha: 0.06),
-            CGColor(red: 0, green: 0, blue: 0, alpha: 0)
+            srgb(0.247, 0.949, 1.0, 0.36),
+            srgb(0.247, 0.949, 1.0, 0.06),
+            srgb(0, 0, 0, 0)
         ] as CFArray,
         locations: [0, 0.55, 1]
     ) {
@@ -80,7 +86,7 @@ func renderIcon(pixelSize: Int) -> Data? {
 
     // Precision Horology Outer Ring + 24 Ticks
     let ringR = size * 0.295
-    ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.16))
+    ctx.setStrokeColor(srgb(1, 1, 1, 0.16))
     ctx.setLineWidth(max(1.0, size * 0.008))
     ctx.strokeEllipse(in: CGRect(x: center.x - ringR, y: center.y - ringR, width: ringR * 2, height: ringR * 2))
 
@@ -89,7 +95,7 @@ func renderIcon(pixelSize: Int) -> Data? {
         let major = i % 6 == 0
         let r1 = ringR + size * 0.015
         let r2 = r1 + size * (major ? 0.032 : 0.016)
-        ctx.setStrokeColor(CGColor(red: 0.247, green: 0.949, blue: 1.0, alpha: major ? 0.85 : 0.30))
+        ctx.setStrokeColor(srgb(0.247, 0.949, 1.0, major ? 0.85 : 0.30))
         ctx.setLineWidth(max(1.0, size * (major ? 0.009 : 0.005)))
         ctx.setLineCap(.round)
         ctx.move(to: CGPoint(x: center.x + cos(ang) * r1, y: center.y + sin(ang) * r1))
@@ -99,10 +105,10 @@ func renderIcon(pixelSize: Int) -> Data? {
 
     // Luminous Sweep Arc (270°)
     ctx.saveGState()
-    ctx.setStrokeColor(CGColor(red: 0.247, green: 0.949, blue: 1.0, alpha: 0.92))
+    ctx.setStrokeColor(srgb(0.247, 0.949, 1.0, 0.92))
     ctx.setLineWidth(max(1.5, size * 0.022))
     ctx.setLineCap(.round)
-    ctx.setShadow(offset: .zero, blur: size * 0.035, color: CGColor(red: 0.247, green: 0.949, blue: 1.0, alpha: 0.85))
+    ctx.setShadow(offset: .zero, blur: size * 0.035, color: srgb(0.247, 0.949, 1.0, 0.85))
     ctx.addArc(center: center, radius: ringR, startAngle: .pi * 0.5, endAngle: -.pi * 0.95, clockwise: true)
     ctx.strokePath()
     ctx.restoreGState()
@@ -119,15 +125,15 @@ func renderIcon(pixelSize: Int) -> Data? {
     starPath.closeSubpath()
 
     ctx.saveGState()
-    ctx.setShadow(offset: .zero, blur: size * 0.045, color: CGColor(red: 0.247, green: 0.949, blue: 1.0, alpha: 0.78))
+    ctx.setShadow(offset: .zero, blur: size * 0.045, color: srgb(0.247, 0.949, 1.0, 0.78))
     ctx.addPath(starPath)
     ctx.clip()
     if let starGrad = CGGradient(
         colorsSpace: cs,
         colors: [
-            CGColor(red: 0.96, green: 0.99, blue: 1.0, alpha: 1.0),
-            CGColor(red: 0.247, green: 0.949, blue: 1.0, alpha: 1.0),
-            CGColor(red: 1.0, green: 0.706, blue: 0.369, alpha: 1.0)
+            srgb(0.96, 0.99, 1.0, 1.0),
+            srgb(0.247, 0.949, 1.0, 1.0),
+            srgb(1.0, 0.706, 0.369, 1.0)
         ] as CFArray,
         locations: [0.0, 0.55, 1.0]
     ) {
@@ -146,19 +152,18 @@ func renderIcon(pixelSize: Int) -> Data? {
     let py = center.y + sin(pearlAng) * ringR
     let pr = size * 0.032
     ctx.saveGState()
-    ctx.setShadow(offset: .zero, blur: size * 0.03, color: CGColor(red: 1.0, green: 0.706, blue: 0.369, alpha: 0.95))
-    ctx.setFillColor(CGColor(red: 1.0, green: 0.86, blue: 0.62, alpha: 1))
+    ctx.setShadow(offset: .zero, blur: size * 0.03, color: srgb(1.0, 0.706, 0.369, 0.95))
+    ctx.setFillColor(srgb(1.0, 0.86, 0.62, 1))
     ctx.fillEllipse(in: CGRect(x: px - pr, y: py - pr, width: pr * 2, height: pr * 2))
     ctx.restoreGState()
 
     // Specular Glass Rim
     ctx.addPath(cardPath)
-    ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.24))
+    ctx.setStrokeColor(srgb(1, 1, 1, 0.24))
     ctx.setLineWidth(max(1.0, size * 0.008))
     ctx.strokePath()
 
     ctx.restoreGState()
-    NSGraphicsContext.restoreGraphicsState()
 
     return rep.representation(using: .png, properties: [:])
 }
