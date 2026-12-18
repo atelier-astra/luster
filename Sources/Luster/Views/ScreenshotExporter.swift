@@ -79,7 +79,8 @@ enum ScreenshotExporter {
         vm.telemetry.storage = tel.readStorageOverview()
         vm.telemetry.battery = tel.readBatterySnapshot()
         vm.telemetry.thermal = tel.readThermalSeverity()
-        vm.telemetry.topProcesses = tel.readTopProcesses(limit: 10, sortBy: .cpu)
+        vm.telemetry.topProcesses = tel.readTopProcesses(limit: 12, sortBy: .cpu)
+        vm.telemetry.listeningPorts = tel.readListeningPorts()
 
         let size = NSSize(width: 1000, height: 700)
         let window = NSWindow(
@@ -95,24 +96,33 @@ enum ScreenshotExporter {
         window.appearance = NSAppearance(named: .darkAqua)
         window.orderBack(nil)
 
-        let shots: [(String, LusterTab, SpaceLensDisplayMode?, LusterSurfaceMode)] = [
-            ("luster-smartcare.png", .smartCare, nil, .blackboard),
-            ("luster-devjunk.png", .devJunk, nil, .blackboard),
-            ("luster-spacelens.png", .spaceLens, .list, .blackboard),
-            ("luster-treemap.png", .spaceLens, .treemap, .blackboard),
-            ("luster-apps.png", .apps, nil, .blackboard),
-            ("luster-monitor.png", .monitor, nil, .blackboard),
-            ("luster-paper-smartcare.png", .smartCare, nil, .paper),
-            ("luster-paper-treemap.png", .spaceLens, .treemap, .paper)
+        let shots: [(String, LusterTab, SpaceLensDisplayMode?, MonitorLedgerTab?, LusterSurfaceMode)] = [
+            ("luster-smartcare.png", .smartCare, nil, nil, .blackboard),
+            ("luster-devjunk.png", .devJunk, nil, nil, .blackboard),
+            ("luster-spacelens.png", .spaceLens, .list, nil, .blackboard),
+            ("luster-treemap.png", .spaceLens, .treemap, nil, .blackboard),
+            ("luster-apps.png", .apps, nil, nil, .blackboard),
+            ("luster-monitor.png", .monitor, nil, .cpu, .blackboard),
+            ("luster-ports.png", .monitor, nil, .ports, .blackboard),
+            ("luster-paper-smartcare.png", .smartCare, nil, nil, .paper),
+            ("luster-paper-devjunk.png", .devJunk, nil, nil, .paper),
+            ("luster-paper-treemap.png", .spaceLens, .treemap, nil, .paper),
+            ("luster-paper-apps.png", .apps, nil, nil, .paper),
+            ("luster-paper-monitor.png", .monitor, nil, .cpu, .paper),
+            ("luster-paper-ports.png", .monitor, nil, .ports, .paper)
         ]
 
-        for (filename, tab, lensMode, surface) in shots {
+        for (filename, tab, lensMode, monitorTab, surface) in shots {
             vm.isShowingSettings = false
             vm.prefs.isTranslucentGlass = false
+            vm.prefs.subtleMotionEnabled = false
             vm.prefs.surfaceMode = surface
             vm.selectedTab = tab
             if let lensMode {
                 vm.spaceLens.displayMode = lensMode
+            }
+            if let monitorTab {
+                vm.telemetry.monitorLedgerTab = monitorTab
             }
             window.appearance = NSAppearance(named: surface == .paper ? .aqua : .darkAqua)
             window.backgroundColor = surface == .paper
@@ -123,7 +133,7 @@ enum ScreenshotExporter {
             window.contentView = shotHost
             shotHost.needsLayout = true
             shotHost.layoutSubtreeIfNeeded()
-            try? await Task.sleep(for: .milliseconds(350))
+            try? await Task.sleep(for: .milliseconds(380))
 
             if let rep = shotHost.bitmapImageRepForCachingDisplay(in: shotHost.bounds) {
                 shotHost.cacheDisplay(in: shotHost.bounds, to: rep)

@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Luster is a minimalist native macOS app for cleaning caches, mapping storage, pruning Docker & local LLMs, inspecting active ports, and monitoring system health.">
+  <meta name="theme-color" content="#faf8f4">
+  <title>Luster — Calm Mac Care, Built Native</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M19 5a14 14 0 1 0 15 18' fill='none' stroke='%23191918' stroke-width='3.6' stroke-linecap='round'/%3E%3Cpath d='M30 3q1 5 6 6-5 1-6 6-1-5-6-6 5-1 6-6' fill='%23b4822a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="site.css">
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <header class="nav-shell">
+    <div class="wrap nav">
+      <a class="brand" href="#top" aria-label="Luster home">
+        <svg viewBox="0 0 40 40" aria-hidden="true">
+          <path d="M19.1 5.3a14.3 14.3 0 1 0 14.5 18"/>
+          <path class="gleam" d="M30 2.5c.5 3.9 2.1 5.5 6 6-3.9.5-5.5 2.1-6 6-.5-3.9-2.1-5.5-6-6 3.9-.5 5.5-2.1 6-6Z"/>
+        </svg>
+        <span>Luster</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="#showcase">Modules</a>
+        <a href="#capabilities">Overview</a>
+        <a href="#tour">Tour</a>
+        <a href="#install">Install</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button class="theme-toggle" type="button" aria-label="Switch to Matte Blackboard appearance" aria-pressed="false">
+          <span class="toggle-dot" aria-hidden="true"></span>
+          <span class="theme-label">Blackboard</span>
+        </button>
+        <a class="nav-link-quiet" href="https://github.com/kevin123george/luster">GitHub ↗</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero wrap">
+      <div class="hero-copy">
+        <p class="eyebrow">v3.1.0 &nbsp;·&nbsp; Native Swift 6 for macOS 14+ &nbsp;·&nbsp; Universal</p>
+        <h1>A calmer space<br>for your <em>Mac.</em></h1>
+        <p class="lede">
+          Clean caches safely, explore storage visually, prune dead Docker &amp; local LLM files,
+          manage active TCP ports, and watch live system vitals — with zero subscriptions or background bloat.
+        </p>
+
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://github.com/kevin123george/luster/releases/download/v3.1.0/Luster-3.1.0.dmg">
+            Download v3.1.0 DMG
+          </a>
+          <a class="btn btn-secondary" href="#install">
+            Install with Homebrew
+          </a>
+        </div>
+
+        <div class="hero-brew">
+          <code>brew install --cask --no-quarantine kevin123george/tap/luster</code>
+          <button
+            class="copy-inline"
+            type="button"
+            data-copy="brew tap kevin123george/tap && brew trust kevin123george/tap && brew install --cask --no-quarantine kevin123george/tap/luster"
+          >Copy</button>
+        </div>
+      </div>
+
+      <div class="showcase" id="showcase">
+        <div class="module-tabs" role="tablist" aria-label="Luster modules">
+          <button class="module-tab is-active" type="button" role="tab" aria-selected="true" data-module="smartcare">Smart Care</button>
+          <button class="module-tab" type="button" role="tab" aria-selected="false" data-module="treemap">Space Lens</button>
+          <button class="module-tab" type="button" role="tab" aria-selected="false" data-module="devjunk">Developer Junk</button>
+          <button class="module-tab" type="button" role="tab" aria-selected="false" data-module="apps">Apps &amp; Leftovers</button>
+          <button class="module-tab" type="button" role="tab" aria-selected="false" data-module="ports">Monitor &amp; Ports</button>
+        </div>
+
+        <figure class="window-frame">
+          <img
+            id="showcase-img"
+            class="theme-shot"
+            src="screenshots/luster-paper-smartcare.png"
+            data-light="screenshots/luster-paper-smartcare.png"
+            data-dark="screenshots/luster-smartcare.png"
+            alt="Luster Smart Care showing live Mac vitals, safe cache categories, and running-app protection"
+            width="2000"
+            height="1400"
+          >
+        </figure>
+        <p class="showcase-caption" id="showcase-caption">
+          Live Mac vitals strip, running-app cache guards, Crash Reports, opt-in iOS Backups, and Trash-first cleanup with ⌘Z Undo.
+        </p>
+      </div>
+    </section>
+
+    <section class="section wrap" id="capabilities">
+      <div class="section-head">
+        <p class="eyebrow">FIVE FOCUSED MODULES</p>
+        <h2>Everything essential,<br><em>nothing noisy.</em></h2>
+      </div>
+
+      <div class="spec-grid">
+        <article class="spec-card">
+          <span class="spec-num">01</span>
+          <h3>Smart Care</h3>
+          <p>
+            Scans app &amp; browser caches, logs, Crash Reports, QuickLook previews, opt-in installers, and local iOS backups.
+            Pairs a live Mac vitals strip with running-app guards and instant ⌘Z Undo.
+          </p>
+        </article>
+
+        <article class="spec-card">
+          <span class="spec-num">02</span>
+          <h3>Space Lens &amp; Duplicates</h3>
+          <p>
+            Click-to-drill Squarified Treemap powered by multi-core Darwin <code>getattrlistbulk(2)</code>,
+            a &gt;50&nbsp;MB Large Files ledger, native Quick Look, and parallel CryptoKit SHA-256 duplicate detection.
+          </p>
+        </article>
+
+        <article class="spec-card">
+          <span class="spec-num">03</span>
+          <h3>Developer Junk</h3>
+          <p>
+            Full Docker Desktop / OrbStack / Colima inspector, Ollama &amp; HuggingFace dead LLM weight graph,
+            Xcode Simulator Runtimes, Homebrew cleanup, and stale project build pruning.
+          </p>
+        </article>
+
+        <article class="spec-card">
+          <span class="spec-num">04</span>
+          <h3>Apps &amp; Launch Agents</h3>
+          <p>
+            Uninstall apps cleanly with per-artifact Library checkboxes, Reset Data without removing the app,
+            hunt orphaned leftovers, and toggle <code>~/Library/LaunchAgents</code> cleanly.
+          </p>
+        </article>
+
+        <article class="spec-card">
+          <span class="spec-num">05</span>
+          <h3>Live Monitor &amp; Active Ports</h3>
+          <p>
+            Mach CPU oscilloscope, Activity Monitor–aligned Memory Pressure, Network &amp; Disk I/O sparklines,
+            APFS snapshot thinning, plus native <code>libproc</code> Active TCP Ports with browser jump &amp; safe stop/kill.
+          </p>
+        </article>
+
+        <article class="spec-card">
+          <span class="spec-num">06</span>
+          <h3>Crafted for macOS</h3>
+          <p>
+            Pure Swift 6 &amp; SwiftUI, 0% idle CPU, collapsible sidebar (⌘\), keyboard Command Palette (⌘K),
+            adjustable frosted translucency, and a customizable Menu Bar readout.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section wrap" id="surfaces">
+      <div class="section-head split-head">
+        <div>
+          <p class="eyebrow">ADAPTIVE APPEARANCE</p>
+          <h2>Paper by day,<br><em>Blackboard by night.</em></h2>
+        </div>
+        <div class="head-aside">
+          <p>
+            Follows your macOS Light &amp; Dark setting automatically with adjustable frosted translucency —
+            or switch surfaces anytime with <code>⌥⌘T</code>.
+          </p>
+          <button class="text-action theme-inline" type="button">Preview opposite surface →</button>
+        </div>
+      </div>
+
+      <div class="surface-pair">
+        <figure class="surface-shot">
+          <img src="screenshots/luster-paper-treemap.png" alt="Luster Space Lens Treemap in Archival Paper light appearance" loading="lazy">
+          <figcaption><span>Archival Paper</span><span>Light appearance</span></figcaption>
+        </figure>
+        <figure class="surface-shot">
+          <img src="screenshots/luster-ports.png" alt="Luster Live Monitor Active Ports in Matte Blackboard dark appearance" loading="lazy">
+          <figcaption><span>Matte Blackboard</span><span>Dark appearance</span></figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section wrap" id="tour">
+      <div class="section-head split-head">
+        <div>
+          <p class="eyebrow">IN MOTION</p>
+          <h2>A quiet tour<br>of <em>Luster.</em></h2>
+        </div>
+        <div class="head-aside">
+          <p>Real screen recordings of Space Lens, Smart Care, Developer Junk, and surface transitions.</p>
+        </div>
+      </div>
+
+      <div class="video-frame">
+        <video controls playsinline preload="metadata" poster="screenshots/luster-paper-smartcare.png">
+          <source src="media/luster-demo.mp4" type="video/mp4">
+          Your browser does not support video. <a href="media/luster-demo.mp4">Download the demo</a>.
+        </video>
+        <div class="video-meta">
+          <span>Luster Walkthrough</span>
+          <span>Music: <a href="https://pixabay.com/music/ambient-minimal-techno-electronic-background-drumless-ambient-loop-560595/">Musinova ↗</a></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="section wrap" id="install">
+      <div class="section-head">
+        <p class="eyebrow">OPEN SOURCE · MIT LICENSE</p>
+        <h2>Ready when <em>you are.</em></h2>
+      </div>
+
+      <div class="install-grid">
+        <div class="install-box">
+          <div class="install-top">
+            <span class="install-label">Homebrew Cask (Recommended)</span>
+            <button
+              class="copy-btn"
+              type="button"
+              data-copy="brew tap kevin123george/tap
+brew trust kevin123george/tap
+brew install --cask --no-quarantine kevin123george/tap/luster"
+            >Copy commands</button>
+          </div>
+          <pre><code>brew tap kevin123george/tap
+brew trust kevin123george/tap
+brew install --cask --no-quarantine kevin123george/tap/luster</code></pre>
+          <p class="install-note">Universal macOS 14+ build (Apple Silicon &amp; Intel). Upgrade anytime with <code>brew upgrade --cask luster</code>.</p>
+          <span class="copy-status" role="status" aria-live="polite"></span>
+        </div>
+
+        <div class="install-box">
+          <div class="install-top">
+            <span class="install-label">Direct Download</span>
+            <span class="version-pill">v3.1.0</span>
+          </div>
+          <p class="install-copy">
+            Grab the signed Universal disk image straight from GitHub Releases and drag <strong>Luster.app</strong> into Applications.
+          </p>
+          <div class="install-links">
+            <a class="btn btn-primary" href="https://github.com/kevin123george/luster/releases/download/v3.1.0/Luster-3.1.0.dmg">Download Luster-3.1.0.dmg</a>
+            <a class="text-action" href="https://github.com/kevin123george/luster/releases/latest">Release notes &amp; SHA-256 ↗</a>
+          </div>
+          <p class="install-note">Ad-hoc signed (no paid notarization): if Gatekeeper prompts on manual DMG installs, run <code>xattr -cr /Applications/Luster.app</code>.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap footer">
+    <div class="footer-left">
+      <a class="brand brand-sm" href="#top">
+        <svg viewBox="0 0 40 40" aria-hidden="true">
+          <path d="M19.1 5.3a14.3 14.3 0 1 0 14.5 18"/>
+          <path class="gleam" d="M30 2.5c.5 3.9 2.1 5.5 6 6-3.9.5-5.5 2.1-6 6-.5-3.9-2.1-5.5-6-6 3.9-.5 5.5-2.1 6-6Z"/>
+        </svg>
+        <span>Luster</span>
+      </a>
+      <p class="footer-note">Calm things, carefully made · Atelier Astra</p>
+    </div>
+    <div class="footer-links">
+      <a href="https://github.com/kevin123george/luster">GitHub</a>
+      <a href="https://github.com/kevin123george/luster/releases">Releases</a>
+      <a href="https://github.com/kevin123george/luster/blob/main/CHANGELOG.md">Changelog</a>
+      <a href="https://github.com/kevin123george/homebrew-tap">Homebrew Tap</a>
+    </div>
+  </footer>
+</body>
+</html>

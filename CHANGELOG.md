@@ -2,6 +2,28 @@
 
 All notable changes to **Luster** by Atelier Astra are documented in this file.
 
+## [3.1.0] — 2026-12-18
+
+### Live Monitor Active TCP Ports & Process Controls
+- **Native `libproc` Active Listening Ports (`⌘5` → `Ports` tab)**: Reads all user-owned listening IPv4/IPv6 TCP sockets directly in-process via Darwin `PROC_PIDLISTFDS` + `PROC_PIDFDSOCKETINFO` (~**2 ms**, zero `/usr/sbin/lsof` fork). Displays aligned `:port` badges, service hints (`Vite`, `Ollama`, `Postgres`, `Redis`, `Web / Next`, etc.), amber `LAN` badges for `0.0.0.0`/`::` bindings, instant filter bar, **Open in Browser**, and **Copy `localhost:<port>`**.
+- **User Process Stop (`SIGTERM`) & Guarded Force Kill (`SIGKILL`)**: Gracefully stop or confirmation-gated force-kill both GUI apps (`NSRunningApplication`) and background CLI servers (`node`, `python3`, `ollama`, dev servers) directly from `CPU`, `Memory`, or `Ports` tabs while strictly protecting macOS core daemons (`launchd`, `WindowServer`, `Finder`, `Dock`, `/System/Library/CoreServices/*`, `/usr/libexec/*`), other UIDs, and Luster itself.
+- **Command Palette Shortcut (`⌘K`)**: Added **Inspect Active Listening Ports** for one-keystroke jumping directly into the `Ports` tab.
+
+### Smart Care Command Center & New Scanners
+- **Live Mac Vitals Index Strip**: Added a joined 4-cell clickable telemetry strip directly below Smart Care's hero ruler (`CPU & Thermal`, `Memory Pressure`, `Active Ports`, and `Trash Bin / APFS Purgeable`).
+- **Studio Care Opportunities & Bottom Split**: Added an actionable cross-module ledger (Developer Junk/Docker/LLMs, Space Lens & Exact Duplicates, Apps/Leftovers/Launch Agents, Full Disk Access) plus side-by-side **Recent Cleanups** and **Everyday Quick Tunes** (`Flush DNS`, `Reset QuickLook`, `APFS Snapshots Timeline`) cards.
+- **Crash Reports & Opt-In iOS Backups Scanners**: Added file-level **Crash & Diagnostic Reports** (`~/Library/Logs/DiagnosticReports`) and opt-in **iOS & iPadOS Backups** (`~/Library/Application Support/MobileSync/Backup`, reading friendly device names & iOS versions from `Info.plist`) with protected-root safety guards.
+
+### Surface Polish, Tactile Motion & Onboarding
+- **Match macOS Default & Adjustable Frosted Translucency**: Defaulted fresh installs to **Match macOS** (`.system`: Archival Paper in Light Mode, Matte Blackboard in Dark Mode) with **100% Frosted** translucency, and added a tactile `StudioDraftingSlider` (`0%` Matte → `100%` Frosted) in Preferences and Welcome Onboarding.
+- **Subtle Studio Motion (0% Idle CPU)**: Added 3D Fibonacci particle & geodesic constellation orbital indicators, per-tile Space Lens Mechanic pixel-mosaic dissolve reveals, active hairline border beams, category spring choreography, and rolling serif numerals (toggleable in Preferences `⌘,`).
+- **Skippable Fresh-Install Welcome Onboarding**: Upgrade-safe 3-step walkthrough (live surface & translucency picker, optional Full Disk Access setup, safety & shortcuts) with always-visible `Skip` / `Esc` and `Replay…` in Preferences & `⌘K`.
+- **Space Lens Treemap Drill-Down Fix**: Replaced `.position(x:y:)` with bounded per-tile hit-testing so clicking any folder tile opens its sub-items cleanly, clicking files opens Quick Look, and clicking `Other (N)` switches straight to List view.
+
+### Website, Screenshots & Verification
+- **Minimalist Light GitHub Pages Site (`docs/`)**: Redesigned the project website in an airy Archival Paper aesthetic with an interactive 5-module showcase, 13 freshly exported Retina screenshots across Paper & Blackboard, walkthrough video, and one-click Homebrew & DMG install links.
+- **23-Test Swift Testing Suite**: Added live in-process Darwin TCP socket detection, protected process guard, translucency clamping, Crash Reports, and iOS Backup `Info.plist` unit tests (23/23 Release tests passing, zero warnings).
+
 ## [3.0.0] — 2026-12-18
 
 ### Complete Visual Redesign — Paper & Blackboard Studio
