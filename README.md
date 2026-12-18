@@ -19,8 +19,10 @@
 ```bash
 brew tap kevin123george/tap
 brew trust kevin123george/tap
-brew install --cask --no-quarantine kevin123george/tap/luster
+brew install --cask kevin123george/tap/luster
 ```
+
+*(Ad-hoc signed: if macOS Gatekeeper prompts on first launch, clear quarantine once with `xattr -cr /Applications/Luster.app`.)*
 
 Upgrade anytime with `brew upgrade --cask luster`.
 
