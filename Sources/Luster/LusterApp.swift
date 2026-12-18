@@ -133,6 +133,8 @@ struct LusterApp: App {
                 }
                 .keyboardShortcut("t", modifiers: [.command, .option])
 
+                Toggle("Translucent Surface", isOn: Bindable(vm.prefs).isTranslucentGlass)
+
                 Button(vm.isSidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar") {
                     withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
                         vm.isSidebarCollapsed.toggle()

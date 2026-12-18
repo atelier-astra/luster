@@ -453,3 +453,25 @@ struct StudioSegmentedControl<Item: Identifiable & Hashable>: View {
         .fixedSize(horizontal: true, vertical: true)
     }
 }
+
+/// Native macOS behind-window frosted glass backdrop for Luster's optional Translucent Surface mode.
+struct StudioVisualEffectBackdrop: NSViewRepresentable {
+    let material: NSVisualEffectView.Material
+    let isDark: Bool
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.blendingMode = .behindWindow
+        view.state = .active
+        view.material = material
+        view.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        nsView.blendingMode = .behindWindow
+        nsView.state = .active
+        nsView.material = material
+        nsView.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
+    }
+}

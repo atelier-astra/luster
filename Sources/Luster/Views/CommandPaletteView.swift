@@ -100,6 +100,11 @@ struct CommandPaletteView: View {
                 }
             )
         }
+        cmds.append(
+            PaletteCommand(id: "surface-translucent", title: vm.prefs.isTranslucentGlass ? "Disable Translucent Surface" : "Enable Translucent Surface", subtitle: "Toggle frosted behind-window wallpaper vibrancy", icon: "rectangle.on.rectangle.angled", category: "Surface", shortcut: nil) {
+                vm.prefs.isTranslucentGlass.toggle()
+            }
+        )
 
         cmds.append(
             PaletteCommand(id: "pref-sidebar", title: vm.isSidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar", subtitle: "Switch between full rail and compact icon bar", icon: "sidebar.left", category: "Studio", shortcut: "⌘\\") {

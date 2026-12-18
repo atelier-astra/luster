@@ -15,9 +15,16 @@ struct MainView: View {
     }
 
     var body: some View {
-        ZStack {
-            palette.canvas
-                .ignoresSafeArea()
+        let translucent = vm.prefs.isTranslucentGlass
+
+        return ZStack {
+            if translucent {
+                StudioVisualEffectBackdrop(material: .underWindowBackground, isDark: palette.isDark)
+                    .ignoresSafeArea()
+            } else {
+                palette.canvas
+                    .ignoresSafeArea()
+            }
 
             // 1. Unified Paper / Matte Blackboard Split Studio Shell
             HStack(spacing: 0) {
@@ -30,7 +37,11 @@ struct MainView: View {
                     .frame(width: 1)
 
                 ZStack {
-                    palette.canvas
+                    if translucent {
+                        palette.canvas.opacity(palette.isDark ? 0.72 : 0.78)
+                    } else {
+                        palette.canvas
+                    }
                     StudioGrainOverlay(isDark: palette.isDark)
 
                     Group {
@@ -144,12 +155,19 @@ struct MainView: View {
                 .zIndex(30)
             }
         }
-        .background(LusterWindowConfigurator(isDark: palette.isDark, canvasColor: palette.canvas))
+        .background(
+            LusterWindowConfigurator(
+                isDark: palette.isDark,
+                canvasColor: palette.canvas,
+                isTranslucent: translucent
+            )
+        )
         .preferredColorScheme(palette.preferredColorScheme)
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             handleFileDrop(providers: providers)
         }
         .animation(.easeInOut(duration: 0.20), value: vm.prefs.surfaceMode)
+        .animation(.easeInOut(duration: 0.20), value: vm.prefs.isTranslucentGlass)
         .animation(.easeInOut(duration: 0.16), value: vm.selectedTab)
         .animation(.easeInOut(duration: 0.16), value: vm.isShowingSettings)
         .animation(.easeInOut(duration: 0.14), value: isDropTargeted)
@@ -168,9 +186,15 @@ struct MainView: View {
 
     private var sidebarRail: some View {
         let collapsed = vm.isSidebarCollapsed
+        let translucent = vm.prefs.isTranslucentGlass
 
         return ZStack {
-            palette.sidebar
+            if translucent {
+                StudioVisualEffectBackdrop(material: .sidebar, isDark: palette.isDark)
+                palette.sidebar.opacity(palette.isDark ? 0.62 : 0.70)
+            } else {
+                palette.sidebar
+            }
             StudioGrainOverlay(isDark: palette.isDark)
 
             VStack(alignment: .leading, spacing: 0) {
@@ -667,6 +691,13 @@ struct MainView: View {
                                 .buttonStyle(.plain)
                             }
                         }
+
+                        prefToggle(
+                            title: "Translucent Window Surface",
+                            subtitle: "Frosted behind-window blur that lets your wallpaper softly show through Blackboard or Paper",
+                            isOn: Bindable(vm.prefs).isTranslucentGlass
+                        )
+                        .padding(.top, 6)
                     }
 
                     Rectangle().fill(palette.hairline).frame(height: 1)
@@ -973,6 +1004,7 @@ struct MainView: View {
 private struct LusterWindowConfigurator: NSViewRepresentable {
     let isDark: Bool
     let canvasColor: Color
+    let isTranslucent: Bool
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
@@ -995,7 +1027,8 @@ private struct LusterWindowConfigurator: NSViewRepresentable {
         window.titleVisibility = .hidden
         window.isMovableByWindowBackground = true
         window.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
-        window.backgroundColor = NSColor(canvasColor)
-        window.isOpaque = true
+        window.isOpaque = !isTranslucent
+        window.backgroundColor = isTranslucent ? .clear : NSColor(canvasColor)
+        window.invalidateShadow()
     }
 }
