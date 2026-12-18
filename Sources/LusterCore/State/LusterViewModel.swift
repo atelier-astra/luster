@@ -31,9 +31,9 @@ public final class LusterViewModel {
     public var showEmptyTrashConfirmation: Bool = false
     public var isShowingCommandPalette: Bool = false
     public var isShowingOnboarding: Bool = false
-    public var isSidebarCollapsed: Bool = false {
+    public var isSidebarCollapsed: Bool = true {
         didSet {
-            if !CommandLine.arguments.contains("--export-screenshots") {
+            if !CommandLine.arguments.contains("--export-screenshots") && !CommandLine.arguments.contains("--record-promo") {
                 UserDefaults.standard.set(isSidebarCollapsed, forKey: "luster.sidebarCollapsed")
             }
         }
@@ -69,8 +69,13 @@ public final class LusterViewModel {
             )
         }
 
-        if !CommandLine.arguments.contains("--export-screenshots") {
-            self.isSidebarCollapsed = UserDefaults.standard.bool(forKey: "luster.sidebarCollapsed")
+        if !CommandLine.arguments.contains("--export-screenshots") && !CommandLine.arguments.contains("--record-promo") {
+            let defaults = UserDefaults.standard
+            if defaults.object(forKey: "luster.sidebarCollapsed") != nil {
+                self.isSidebarCollapsed = defaults.bool(forKey: "luster.sidebarCollapsed")
+            } else {
+                self.isSidebarCollapsed = true
+            }
             self.isShowingOnboarding = !prefs.hasCompletedOnboarding
             telemetry.startPolling()
             Task { @MainActor [weak self] in
