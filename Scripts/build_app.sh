@@ -75,9 +75,9 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" << 'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>3.1.0</string>
+    <string>3.1.1</string>
     <key>CFBundleVersion</key>
-    <string>5</string>
+    <string>6</string>
     <key>NSHumanReadableCopyright</key>
     <string>© 2026 Atelier Astra. Calm things, carefully made.</string>
     <key>LSMinimumSystemVersion</key>

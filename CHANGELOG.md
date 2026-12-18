@@ -2,6 +2,17 @@
 
 All notable changes to **Luster** by Atelier Astra are documented in this file.
 
+## [3.1.1] — 2026-12-18
+
+### Podman & Podman Machine Support
+- **Full Podman Inspector & Pruner**: Added native `podman` CLI resolution (including `/opt/podman/bin` from the official macOS installer and Homebrew), live Podman v4/v5 JSON array inspection (`system df`, `ps -a`, `images`, `volume ls`), safe 1-click **Prune Dead Podman** (also in `⌘K`), per-image `podman rmi`, container **Stop / Kill / Remove**, and strictly opt-in volume pruning — working cleanly standalone or alongside Docker.
+- **Podman Machine VM Management**: Parses `podman machine list --format json`, measures real physical APFS disk blocks consumed by AppleHV/QEMU VM images, surfaces stopped or running Podman VMs right inside **Podman Inspector** even when the machine is stopped, and provides confirmation-gated **Stop** / **Remove Machine** (`podman machine rm -f`).
+
+### Local Kubernetes Caches, Smart Care Streaming & Promo Film
+- **Quiet Local K8s Caches & VM Disks**: Added `~/.minikube/cache`, `~/.minikube/machines`, `~/Library/Caches/helm`, `~/.kube/cache`, `~/.kube/http-cache`, `~/.lima`, and `~/Library/Caches/rancher-desktop` to Developer Junk's **AI Models & Container Caches** (strictly opt-in, zero UI clutter unless present).
+- **Smart Care Live Streaming Fix**: Included **Crash & Diagnostic Reports** and **iOS & iPadOS Backups** in progressive `streamSmartCare` output so all 8 Smart Care categories stream live cleanly.
+- **Website Walkthrough & 24-Test Suite**: Refreshed the embedded tour video (`docs/media/luster-demo.mp4`) with a live-recorded 1080p `v3.1` promo film (`PromoRecorder`) and expanded Swift Testing coverage to **24/24** Release tests passing with zero warnings.
+
 ## [3.1.0] — 2026-12-18
 
 ### Live Monitor Active TCP Ports & Process Controls
