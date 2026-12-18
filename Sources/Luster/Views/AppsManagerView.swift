@@ -246,7 +246,7 @@ struct AppsManagerView: View {
     // MARK: - Installed Applications Ruled List
 
     private var appListPanel: some View {
-        ScrollView {
+        ScrollView(showsIndicators: false) {
             LazyVStack(spacing: 0) {
                 ForEach(vm.apps.filteredApps) { app in
                     let selected = vm.apps.selectedApp?.id == app.id
@@ -440,7 +440,7 @@ struct AppsManagerView: View {
                         .foregroundStyle(palette.inkTertiary)
                         .padding(.vertical, 20)
                 } else {
-                    ScrollView {
+                    ScrollView(showsIndicators: false) {
                         LazyVStack(spacing: 0) {
                             ForEach(app.supportArtifacts) { art in
                                 HStack(spacing: 10) {
@@ -608,7 +608,7 @@ struct AppsManagerView: View {
                     .frame(maxWidth: .infinity)
                 Spacer()
             } else {
-                ScrollView {
+                ScrollView(showsIndicators: false) {
                     LazyVStack(spacing: 0) {
                         ForEach(vm.apps.orphanedLeftovers) { item in
                             HStack(spacing: 12) {
@@ -687,7 +687,7 @@ struct AppsManagerView: View {
                     .frame(maxWidth: .infinity)
                 Spacer()
             } else {
-                ScrollView {
+                ScrollView(showsIndicators: false) {
                     LazyVStack(spacing: 0) {
                         ForEach(vm.apps.launchAgents) { agent in
                             HStack(spacing: 12) {

@@ -484,7 +484,7 @@ struct SpaceLensView: View {
             } else if filteredNodes.isEmpty {
                 emptyPlaceholder(filterText.isEmpty ? "No readable files found in this folder." : "No items matching \"\(filterText)\".")
             } else {
-                ScrollView {
+                ScrollView(showsIndicators: false) {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(filteredNodes.enumerated()), id: \.element.id) { idx, node in
                             spaceNodeRow(node, idx: idx)
@@ -595,7 +595,7 @@ struct SpaceLensView: View {
             if vm.spaceLens.largeFiles.isEmpty && !vm.spaceLens.isScanning {
                 emptyPlaceholder("No individual files over 50 MB in this folder.")
             } else {
-                ScrollView {
+                ScrollView(showsIndicators: false) {
                     LazyVStack(spacing: 0) {
                         ForEach(vm.spaceLens.largeFiles) { file in
                             largeFileRow(file)
@@ -746,7 +746,7 @@ struct SpaceLensView: View {
 
                 Rectangle().fill(palette.hairline).frame(height: 0.85)
 
-                ScrollView {
+                ScrollView(showsIndicators: false) {
                     LazyVStack(spacing: 0) {
                         ForEach(vm.spaceLens.duplicateGroups) { group in
                             VStack(alignment: .leading, spacing: 4) {

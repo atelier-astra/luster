@@ -177,7 +177,7 @@ struct CommandPaletteView: View {
                         .padding(.vertical, 34)
                 } else {
                     ScrollViewReader { proxy in
-                        ScrollView {
+                        ScrollView(showsIndicators: false) {
                             LazyVStack(spacing: 0) {
                                 ForEach(Array(list.enumerated()), id: \.element.id) { idx, cmd in
                                     let active = idx == selectedIndex

@@ -101,7 +101,7 @@ struct JunkCleanupStudioView: View {
 
             Rectangle().fill(palette.hairline).frame(height: 1)
 
-            ScrollView {
+            ScrollView(showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if isDevMode {
                         devToolchainIndexStrip

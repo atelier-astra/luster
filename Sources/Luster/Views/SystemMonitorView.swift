@@ -370,7 +370,7 @@ struct SystemMonitorView: View {
 
             Rectangle().fill(palette.hairline).frame(height: 0.85)
 
-            ScrollView {
+            ScrollView(showsIndicators: false) {
                 LazyVStack(spacing: 0) {
                     ForEach(vm.telemetry.topProcesses) { proc in
                         processRow(proc)
@@ -449,7 +449,7 @@ struct SystemMonitorView: View {
 
             Rectangle().fill(palette.hairline).frame(height: 0.85)
 
-            ScrollView {
+            ScrollView(showsIndicators: false) {
                 VStack(spacing: 0) {
                     // Empty Trash Row
                     Button {
@@ -591,7 +591,7 @@ struct SystemMonitorView: View {
                     .frame(maxWidth: .infinity)
                     Spacer()
                 } else {
-                    ScrollView {
+                    ScrollView(showsIndicators: false) {
                         VStack(spacing: 0) {
                             ForEach(vm.telemetry.apfsSnapshots) { snap in
                                 HStack(spacing: 10) {

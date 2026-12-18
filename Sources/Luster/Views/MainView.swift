@@ -665,7 +665,7 @@ struct MainView: View {
 
     private var settingsPanel: some View {
         HStack(spacing: 0) {
-            ScrollView {
+            ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 18) {
                     HStack(alignment: .firstTextBaseline) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -913,7 +913,7 @@ struct MainView: View {
                         .frame(maxWidth: .infinity)
                     Spacer()
                 } else {
-                    ScrollView {
+                    ScrollView(showsIndicators: false) {
                         VStack(spacing: 0) {
                             ForEach(vm.prefs.cleanupHistory) { rec in
                                 HStack(alignment: .top) {
