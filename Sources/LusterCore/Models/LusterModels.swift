@@ -1304,6 +1304,7 @@ public struct LusterPreferences: Codable, Sendable {
     public var themeID: LusterThemeID = .atelierAstra
     public var isTranslucentGlass: Bool = true
     public var subtleMotionEnabled: Bool = true
+    public var hasCompletedOnboarding: Bool = false
     public var soundEnabled: Bool = true
     public var moveToTrashOnly: Bool = true
     public var showHiddenInSpaceLens: Bool = false
@@ -1324,6 +1325,8 @@ public struct LusterPreferences: Codable, Sendable {
         themeID = try c.decodeIfPresent(LusterThemeID.self, forKey: .themeID) ?? .atelierAstra
         isTranslucentGlass = try c.decodeIfPresent(Bool.self, forKey: .isTranslucentGlass) ?? true
         subtleMotionEnabled = try c.decodeIfPresent(Bool.self, forKey: .subtleMotionEnabled) ?? true
+        // Existing users upgrading from earlier versions skip fresh-install onboarding automatically.
+        hasCompletedOnboarding = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? true
         soundEnabled = try c.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? true
         moveToTrashOnly = try c.decodeIfPresent(Bool.self, forKey: .moveToTrashOnly) ?? true
         showHiddenInSpaceLens = try c.decodeIfPresent(Bool.self, forKey: .showHiddenInSpaceLens) ?? false

@@ -17,6 +17,9 @@ public final class PreferencesStore {
     public var subtleMotionEnabled: Bool = true {
         didSet { persist() }
     }
+    public var hasCompletedOnboarding: Bool = false {
+        didSet { persist() }
+    }
     public var soundEnabled: Bool = true {
         didSet { persist() }
     }
@@ -68,6 +71,11 @@ public final class PreferencesStore {
         self.persistenceEnabled = persistenceEnabled && !CommandLine.arguments.contains("--export-screenshots")
 
         load()
+        if CommandLine.arguments.contains("--export-screenshots") {
+            isLoading = true
+            hasCompletedOnboarding = true
+            isLoading = false
+        }
         if projectRoots.isEmpty {
             isLoading = true
             projectRoots = SystemScanner.discoverDefaultProjectRoots()
@@ -173,6 +181,7 @@ public final class PreferencesStore {
         themeID = prefs.themeID
         isTranslucentGlass = prefs.isTranslucentGlass
         subtleMotionEnabled = prefs.subtleMotionEnabled
+        hasCompletedOnboarding = prefs.hasCompletedOnboarding
         soundEnabled = prefs.soundEnabled
         moveToTrashOnly = prefs.moveToTrashOnly
         showHiddenInSpaceLens = prefs.showHiddenInSpaceLens
@@ -193,6 +202,7 @@ public final class PreferencesStore {
         prefs.themeID = themeID
         prefs.isTranslucentGlass = isTranslucentGlass
         prefs.subtleMotionEnabled = subtleMotionEnabled
+        prefs.hasCompletedOnboarding = hasCompletedOnboarding
         prefs.soundEnabled = soundEnabled
         prefs.moveToTrashOnly = moveToTrashOnly
         prefs.showHiddenInSpaceLens = showHiddenInSpaceLens

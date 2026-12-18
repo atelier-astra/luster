@@ -80,6 +80,17 @@ struct MainView: View {
                 .zIndex(50)
             }
 
+            // 2b. Fresh-Install Welcome Onboarding (always skippable with Skip / Esc)
+            if vm.isShowingOnboarding {
+                OnboardingOverlayView(vm: vm, palette: palette) { rescan in
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        vm.completeOnboarding(rescan: rescan)
+                    }
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.985)))
+                .zIndex(60)
+            }
+
             // 3. Drag-and-Drop Overlay (.app -> Uninstaller, Folder -> Space Lens)
             if isDropTargeted {
                 ZStack {
@@ -181,6 +192,7 @@ struct MainView: View {
         .animation(.easeInOut(duration: 0.16), value: vm.isShowingSettings)
         .animation(.easeInOut(duration: 0.14), value: isDropTargeted)
         .animation(.easeOut(duration: 0.14), value: vm.isShowingCommandPalette)
+        .animation(.easeOut(duration: 0.16), value: vm.isShowingOnboarding)
         .alert("Empty Trash Permanently?", isPresented: $vm.showEmptyTrashConfirmation) {
             Button("Cancel", role: .cancel) {}
             Button("Empty Trash", role: .destructive) {
@@ -925,6 +937,33 @@ struct MainView: View {
                                 }
                             }
                         }
+                    }
+
+                    Rectangle().fill(palette.hairline).frame(height: 1)
+
+                    HStack {
+                        VStack(alignment: .leading, spacing: 1.5) {
+                            Text("Welcome Onboarding")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(palette.inkPrimary)
+                            Text("Revisit surface choice, Full Disk Access setup, and key shortcuts")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(palette.inkSecondary)
+                        }
+                        Spacer()
+                        Button {
+                            withAnimation(.easeOut(duration: 0.16)) {
+                                vm.replayOnboarding()
+                            }
+                        } label: {
+                            Text("Replay…")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(palette.inkPrimary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(palette.hairlineStrong, lineWidth: 0.85))
+                        }
+                        .buttonStyle(StudioTactileButtonStyle())
                     }
                 }
                 .padding(.horizontal, 28)

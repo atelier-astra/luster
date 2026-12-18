@@ -65,6 +65,7 @@ struct FormattingAndModelsTests {
         #expect(decoded.surfaceMode == .blackboard)
         #expect(decoded.isTranslucentGlass == true)
         #expect(decoded.subtleMotionEnabled == true)
+        #expect(decoded.hasCompletedOnboarding == true)
         #expect(decoded.soundEnabled == false)
         #expect(decoded.menuBarMode == .freeDisk)
         #expect(decoded.excludedPaths.isEmpty)
@@ -110,7 +111,9 @@ struct PreferencesStoreTests {
         store.toggleSurfaceMode()
         #expect(store.surfaceMode == .paper)
         #expect(store.subtleMotionEnabled == true)
+        #expect(store.hasCompletedOnboarding == false)
         store.subtleMotionEnabled = false
+        store.hasCompletedOnboarding = true
 
         let reloaded = PreferencesStore(prefsURL: prefsFile, persistenceEnabled: true)
         #expect(reloaded.totalReclaimedAllTime == 10_000_000)
@@ -119,6 +122,7 @@ struct PreferencesStoreTests {
         #expect(reloaded.menuBarMode == .diskAndCPU)
         #expect(reloaded.surfaceMode == .paper)
         #expect(reloaded.subtleMotionEnabled == false)
+        #expect(reloaded.hasCompletedOnboarding == true)
     }
 }
 

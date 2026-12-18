@@ -30,6 +30,7 @@ public final class LusterViewModel {
     public var bannerUndoBatch: UndoBatch?
     public var showEmptyTrashConfirmation: Bool = false
     public var isShowingCommandPalette: Bool = false
+    public var isShowingOnboarding: Bool = false
     public var isSidebarCollapsed: Bool = false {
         didSet {
             if !CommandLine.arguments.contains("--export-screenshots") {
@@ -70,11 +71,26 @@ public final class LusterViewModel {
 
         if !CommandLine.arguments.contains("--export-screenshots") {
             self.isSidebarCollapsed = UserDefaults.standard.bool(forKey: "luster.sidebarCollapsed")
+            self.isShowingOnboarding = !prefs.hasCompletedOnboarding
             telemetry.startPolling()
             Task { @MainActor [weak self] in
                 await self?.runSmartCareScan()
             }
         }
+    }
+
+    public func completeOnboarding(rescan: Bool = false) {
+        prefs.hasCompletedOnboarding = true
+        isShowingOnboarding = false
+        if rescan {
+            Task { await runSmartCareScan() }
+        }
+    }
+
+    public func replayOnboarding() {
+        isShowingSettings = false
+        isShowingCommandPalette = false
+        isShowingOnboarding = true
     }
 
     public var menuBarLabel: String {

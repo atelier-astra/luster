@@ -119,6 +119,11 @@ struct CommandPaletteView: View {
             }
         )
         cmds.append(
+            PaletteCommand(id: "pref-onboarding", title: "Replay Welcome Onboarding", subtitle: "Preview fresh-install surface, Full Disk Access & safety walkthrough", icon: "hand.wave", category: "Studio", shortcut: nil) {
+                vm.replayOnboarding()
+            }
+        )
+        cmds.append(
             PaletteCommand(id: "pref-open", title: "Open Preferences", subtitle: "Studio surface, Menu Bar readout, project roots & exclusions", icon: "slider.horizontal.3", category: "Studio", shortcut: "⌘,") {
                 vm.isShowingSettings = true
             }
