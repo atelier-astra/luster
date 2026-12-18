@@ -331,6 +331,7 @@ struct SpaceLensView: View {
                             treemapTileView(tile, index: idx)
                         }
                     }
+                    .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
                 }
 
                 // Quiet hairline hover inspector bar
@@ -352,7 +353,7 @@ struct SpaceLensView: View {
                             .font(.system(size: 10, design: .monospaced))
                             .foregroundStyle(palette.inkTertiary)
                         Spacer()
-                        Text(tile.node?.isDirectory == true ? "Click to open" : (tile.node != nil ? "Click for Quick Look" : "Switch to List"))
+                        Text(tile.node?.isDirectory == true ? "Click to open folder" : (tile.node != nil ? "Click for Quick Look" : "Click to view all in List"))
                             .font(.system(size: 10, design: .monospaced))
                             .foregroundStyle(palette.inkTertiary)
                     } else {
@@ -383,11 +384,15 @@ struct SpaceLensView: View {
 
             Button {
                 if let node = tile.node {
+                    vm.spaceLens.selectedNodeID = node.id
+                    isListFocused = true
                     if node.isDirectory {
                         Task { await vm.scanSpaceLens(at: URL(fileURLWithPath: node.path, isDirectory: true), pushStack: true) }
                     } else {
                         QuickLookCoordinator.shared.preview(path: node.path)
                     }
+                } else if tile.isOther {
+                    vm.spaceLens.displayMode = .list
                 }
             } label: {
                 ZStack(alignment: .topLeading) {
@@ -415,10 +420,18 @@ struct SpaceLensView: View {
 
                     if insetRect.width > 58 && insetRect.height > 34 {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(tile.label)
-                                .font(.system(size: insetRect.width > 120 ? 12.5 : 10.5, weight: .semibold))
-                                .foregroundStyle(palette.inkPrimary)
-                                .lineLimit(1)
+                            HStack(spacing: 4) {
+                                Text(tile.label)
+                                    .font(.system(size: insetRect.width > 120 ? 12.5 : 10.5, weight: .semibold))
+                                    .foregroundStyle(palette.inkPrimary)
+                                    .lineLimit(1)
+                                Spacer(minLength: 2)
+                                if hovered && insetRect.width > 74 {
+                                    Image(systemName: tile.node?.isDirectory == true ? "chevron.right" : (tile.isOther ? "list.bullet" : "eye"))
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .foregroundStyle(palette.inkPrimary.opacity(0.75))
+                                }
+                            }
                             Text(ByteFormat.string(tile.sizeBytes, approximate: tile.node?.isApproximate ?? false))
                                 .font(.system(size: 10.5, design: .monospaced))
                                 .foregroundStyle(palette.inkPrimary.opacity(0.68))
@@ -428,6 +441,7 @@ struct SpaceLensView: View {
                     }
                 }
                 .frame(width: insetRect.width, height: insetRect.height)
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .scaleEffect(settledScale)
                 .opacity(settledOpacity)
                 .animation(
@@ -436,7 +450,8 @@ struct SpaceLensView: View {
                 )
             }
             .buttonStyle(.plain)
-            .position(x: insetRect.midX, y: insetRect.midY)
+            .frame(width: insetRect.width, height: insetRect.height)
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             .help("\(tile.label) · \(ByteFormat.string(tile.sizeBytes))")
             .onHover { isHover in
                 withAnimation(.easeOut(duration: 0.12)) {
@@ -455,8 +470,14 @@ struct SpaceLensView: View {
                     Button("Reveal in Finder") { vm.revealInFinder(node.path) }
                     Divider()
                     Button("Move to Trash…", role: .destructive) { nodeToTrash = node }
+                } else if tile.isOther {
+                    Button("View All Remaining Items in List") {
+                        vm.spaceLens.displayMode = .list
+                    }
                 }
             }
+            .offset(x: insetRect.minX, y: insetRect.minY)
+            .zIndex(hovered ? 2 : 0)
         }
     }
 
