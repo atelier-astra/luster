@@ -690,11 +690,20 @@ public final class LusterViewModel {
         }
     }
 
-    public func quitProcess(_ proc: ProcessSnapshot) async {
-        let res = telemetry.quitUserProcess(proc)
+    public func quitProcess(_ proc: ProcessSnapshot, forceKill: Bool = false) async {
+        let res = telemetry.quitUserProcess(proc, forceKill: forceKill)
         showBanner(res.message)
         if res.success {
-            try? await Task.sleep(for: .milliseconds(600))
+            try? await Task.sleep(for: .milliseconds(550))
+            await telemetry.refreshTopProcessesNow()
+        }
+    }
+
+    public func stopListeningPort(_ port: ListeningPortSnapshot, forceKill: Bool = false) async {
+        let res = telemetry.stopPortProcess(port, forceKill: forceKill)
+        showBanner(res.message)
+        if res.success {
+            try? await Task.sleep(for: .milliseconds(550))
             await telemetry.refreshTopProcessesNow()
         }
     }

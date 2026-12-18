@@ -409,12 +409,15 @@ public final class SystemTelemetry: Sendable {
             } else {
                 cpuPct = 0.0
             }
+            let terminable = entry.isUserOwned && !Self.isProtectedProcess(pid: entry.pid, name: entry.name, executablePath: entry.executablePath)
             results.append(
                 ProcessSnapshot(
                     id: entry.pid,
                     name: entry.name,
                     cpuPercent: cpuPct,
-                    memoryMB: entry.memoryMB
+                    memoryMB: entry.memoryMB,
+                    executablePath: entry.executablePath,
+                    canTerminate: terminable
                 )
             )
         }
@@ -441,6 +444,8 @@ public final class SystemTelemetry: Sendable {
     private struct RawProcEntry {
         let pid: Int32
         let name: String
+        let executablePath: String?
+        let isUserOwned: Bool
         let cpuNs: UInt64
         let memoryMB: Double
     }
@@ -465,6 +470,8 @@ public final class SystemTelemetry: Sendable {
         entries.reserveCapacity(pidCount)
 
         let taskInfoSize = Int32(MemoryLayout<proc_taskinfo>.size)
+        let bsdInfoSize = Int32(MemoryLayout<proc_bsdinfo>.size)
+        let currentUID = getuid()
         var nameBuf = [UInt8](repeating: 0, count: Int(MAXPATHLEN))
 
         func decodeCString(_ buf: [UInt8]) -> String {
@@ -488,21 +495,243 @@ public final class SystemTelemetry: Sendable {
             cpuMap[pid] = cpuNs
 
             let memMB = Double(info.pti_resident_size) / 1_048_576.0
+            let pathLen = proc_pidpath(pid, &nameBuf, UInt32(nameBuf.count))
+            let execPath = pathLen > 0 ? decodeCString(nameBuf) : nil
+
             let nameLen = proc_name(pid, &nameBuf, UInt32(nameBuf.count))
             let name: String
             if nameLen > 0 {
                 name = decodeCString(nameBuf)
+            } else if let execPath {
+                name = (execPath as NSString).lastPathComponent
             } else {
-                let pathLen = proc_pidpath(pid, &nameBuf, UInt32(nameBuf.count))
-                if pathLen > 0 {
-                    name = (decodeCString(nameBuf) as NSString).lastPathComponent
-                } else {
-                    name = "PID \(pid)"
-                }
+                name = "PID \(pid)"
             }
-            entries.append(RawProcEntry(pid: pid, name: name, cpuNs: cpuNs, memoryMB: memMB))
+
+            var bsdInfo = proc_bsdinfo()
+            let bsdRes = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bsdInfo, bsdInfoSize)
+            let isUserOwned = (bsdRes == bsdInfoSize && bsdInfo.pbi_uid == currentUID)
+
+            entries.append(
+                RawProcEntry(
+                    pid: pid,
+                    name: name,
+                    executablePath: execPath,
+                    isUserOwned: isUserOwned,
+                    cpuNs: cpuNs,
+                    memoryMB: memMB
+                )
+            )
         }
         return (now, cpuMap, entries)
+    }
+
+    // MARK: - Active Listening TCP Ports (Native Darwin `libproc` · Zero Subprocess Forks)
+
+    private static let protectedProcessNames: Set<String> = [
+        "kernel_task", "launchd", "windowserver", "loginwindow", "finder", "dock",
+        "systemuiserver", "controlcenter", "coreaudiod", "bluetoothd", "mds", "mds_stores",
+        "configd", "notifyd", "opendirectoryd", "securityd", "trustd", "distnoted",
+        "cfprefsd", "usereventagent", "usernoted", "runningboardd", "tccd", "fseventsd",
+        "airportd", "wifid", "mdnsresponder", "powerd", "thermald", "logd", "syslogd",
+        "corebrightnessd", "hidd", "dasd", "lsd", "iconservicesagent", "spotlight"
+    ]
+
+    public static func isProtectedProcess(pid: Int32, name: String, executablePath: String? = nil) -> Bool {
+        if pid <= 1 || pid == ProcessInfo.processInfo.processIdentifier {
+            return true
+        }
+        let lower = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if protectedProcessNames.contains(lower) {
+            return true
+        }
+        if let path = executablePath {
+            if path.hasPrefix("/System/Library/CoreServices/") || path.hasPrefix("/usr/libexec/") {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Reads all active listening TCP ports owned by user-accessible processes via Darwin `libproc`
+    /// (`PROC_PIDLISTFDS` + `PROC_PIDFDSOCKETINFO`) directly in-process without spawning `lsof`.
+    public func readListeningPorts() -> [ListeningPortSnapshot] {
+        let neededBytes = proc_listpids(UInt32(PROC_ALL_PIDS), 0, nil, 0)
+        guard neededBytes > 0 else { return [] }
+        let pidCapacity = Int(neededBytes) / MemoryLayout<pid_t>.stride + 64
+        var pids = [pid_t](repeating: 0, count: pidCapacity)
+        let actualBytes = proc_listpids(UInt32(PROC_ALL_PIDS), 0, &pids, Int32(pidCapacity * MemoryLayout<pid_t>.stride))
+        guard actualBytes > 0 else { return [] }
+        let pidCount = Int(actualBytes) / MemoryLayout<pid_t>.stride
+
+        let fdStride = MemoryLayout<proc_fdinfo>.stride
+        let socketInfoSize = Int32(MemoryLayout<socket_fdinfo>.size)
+        let bsdInfoSize = Int32(MemoryLayout<proc_bsdinfo>.size)
+        let currentUID = getuid()
+        var nameBuf = [UInt8](repeating: 0, count: Int(MAXPATHLEN))
+
+        func decodeCString(_ buf: [UInt8]) -> String {
+            if let nul = buf.firstIndex(of: 0) {
+                return String(decoding: buf[..<nul], as: UTF8.self)
+            }
+            return String(decoding: buf, as: UTF8.self)
+        }
+
+        // Deduplicate by (pid, port) so dual-stack IPv4+IPv6 listeners show once cleanly
+        var byPidPort: [String: ListeningPortSnapshot] = [:]
+
+        for i in 0..<pidCount {
+            let pid = pids[i]
+            guard pid > 0 else { continue }
+
+            let fdBytesNeeded = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
+            guard fdBytesNeeded > 0 else { continue }
+            let fdCountEst = Int(fdBytesNeeded) / fdStride + 16
+            var fdList = [proc_fdinfo](repeating: proc_fdinfo(), count: fdCountEst)
+            let fdBytesActual = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, &fdList, Int32(fdCountEst * fdStride))
+            guard fdBytesActual > 0 else { continue }
+            let fdCount = Int(fdBytesActual) / fdStride
+
+            var cachedName: String?
+            var cachedPath: String?
+            var cachedCanTerminate: Bool?
+
+            for j in 0..<fdCount {
+                let fdInfo = fdList[j]
+                guard fdInfo.proc_fdtype == UInt32(PROX_FDTYPE_SOCKET) else { continue }
+
+                var sinfo = socket_fdinfo()
+                let res = proc_pidfdinfo(pid, fdInfo.proc_fd, PROC_PIDFDSOCKETINFO, &sinfo, socketInfoSize)
+                guard res == socketInfoSize else { continue }
+                guard sinfo.psi.soi_kind == SOCKINFO_TCP else { continue }
+
+                let tcpInfo = sinfo.psi.soi_proto.pri_tcp
+                guard tcpInfo.tcpsi_state == TSI_S_LISTEN else { continue }
+
+                let rawPort = UInt16(truncatingIfNeeded: tcpInfo.tcpsi_ini.insi_lport)
+                let port = UInt16(bigEndian: rawPort)
+                guard port > 0 else { continue }
+
+                let family = sinfo.psi.soi_family
+                let isIPv6 = (family == AF_INET6)
+                let bindAddress: String
+                if family == AF_INET {
+                    var addr = tcpInfo.tcpsi_ini.insi_laddr.ina_46.i46a_addr4
+                    var cBuf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+                    if inet_ntop(AF_INET, &addr, &cBuf, socklen_t(INET_ADDRSTRLEN)) != nil {
+                        bindAddress = Self.cCharString(cBuf)
+                    } else {
+                        bindAddress = "127.0.0.1"
+                    }
+                } else if family == AF_INET6 {
+                    var addr6 = tcpInfo.tcpsi_ini.insi_laddr.ina_6
+                    var cBuf = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+                    if inet_ntop(AF_INET6, &addr6, &cBuf, socklen_t(INET6_ADDRSTRLEN)) != nil {
+                        bindAddress = Self.cCharString(cBuf)
+                    } else {
+                        bindAddress = "::1"
+                    }
+                } else {
+                    continue
+                }
+
+                if cachedName == nil {
+                    let pathLen = proc_pidpath(pid, &nameBuf, UInt32(nameBuf.count))
+                    let execPath = pathLen > 0 ? decodeCString(nameBuf) : nil
+                    cachedPath = execPath
+
+                    let nameLen = proc_name(pid, &nameBuf, UInt32(nameBuf.count))
+                    let procName: String
+                    if nameLen > 0 {
+                        procName = decodeCString(nameBuf)
+                    } else if let execPath {
+                        procName = (execPath as NSString).lastPathComponent
+                    } else {
+                        procName = "PID \(pid)"
+                    }
+                    cachedName = procName
+
+                    var bsdInfo = proc_bsdinfo()
+                    let bsdRes = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bsdInfo, bsdInfoSize)
+                    let userOwned = (bsdRes == bsdInfoSize && bsdInfo.pbi_uid == currentUID)
+                    cachedCanTerminate = userOwned && !Self.isProtectedProcess(pid: pid, name: procName, executablePath: execPath)
+                }
+
+                let snap = ListeningPortSnapshot(
+                    port: port,
+                    pid: pid,
+                    processName: cachedName ?? "PID \(pid)",
+                    executablePath: cachedPath,
+                    bindAddress: bindAddress,
+                    isIPv6: isIPv6,
+                    canTerminate: cachedCanTerminate ?? false
+                )
+
+                let dedupeKey = "\(pid):\(port)"
+                if let existing = byPidPort[dedupeKey] {
+                    // Prefer showing exposed wildcard or IPv4 if dual-stack
+                    if (!existing.isExposedToNetwork && snap.isExposedToNetwork) || (existing.isIPv6 && !snap.isIPv6) {
+                        byPidPort[dedupeKey] = snap
+                    }
+                } else {
+                    byPidPort[dedupeKey] = snap
+                }
+            }
+        }
+
+        return byPidPort.values.sorted {
+            if $0.port != $1.port { return $0.port < $1.port }
+            return $0.pid < $1.pid
+        }
+    }
+
+    private static func cCharString(_ buf: [CChar]) -> String {
+        let bytes = buf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
+    /// Safely terminates (SIGTERM / NSRunningApplication.terminate) or force-kills (SIGKILL)
+    /// a user-owned non-protected process by PID.
+    @MainActor
+    public func terminateUserProcess(
+        pid: Int32,
+        name: String,
+        executablePath: String? = nil,
+        forceKill: Bool = false
+    ) -> (success: Bool, message: String) {
+        guard !Self.isProtectedProcess(pid: pid, name: name, executablePath: executablePath) else {
+            return (false, "\(name) is a protected macOS process and cannot be stopped here.")
+        }
+
+        var bsdInfo = proc_bsdinfo()
+        let bsdSize = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bsdInfo, bsdSize) == bsdSize else {
+            return (true, "\(name) (PID \(pid)) has already exited.")
+        }
+        guard bsdInfo.pbi_uid == getuid() else {
+            return (false, "\(name) is owned by another user/root and cannot be stopped without administrator privileges.")
+        }
+
+        if let app = NSRunningApplication(processIdentifier: pid) {
+            let label = app.localizedName ?? name
+            let ok = forceKill ? app.forceTerminate() : app.terminate()
+            if ok {
+                return (true, forceKill ? "Force-quit \(label) (PID \(pid))." : "Sent quit request to \(label) (PID \(pid)).")
+            }
+            if !forceKill {
+                return (false, "\(label) did not respond — right-click to Force Kill if it is frozen.")
+            }
+        }
+
+        let sig = forceKill ? SIGKILL : SIGTERM
+        if Darwin.kill(pid, sig) == 0 {
+            return (true, forceKill ? "Force-killed \(name) (PID \(pid))." : "Stopped \(name) (PID \(pid)).")
+        }
+        let err = errno
+        if err == ESRCH {
+            return (true, "\(name) (PID \(pid)) has already exited.")
+        }
+        return (false, "Could not stop \(name) (PID \(pid)): \(String(cString: strerror(err))).")
     }
 
     // MARK: - APFS Local Snapshots & Maintenance

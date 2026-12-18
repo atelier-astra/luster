@@ -17,7 +17,9 @@ public final class TelemetryStore {
     public var battery: BatterySnapshot = .desktop
     public var systemInfo: SystemInfoSummary
     public var topProcesses: [ProcessSnapshot] = []
+    public var listeningPorts: [ListeningPortSnapshot] = []
     public var processSortMode: ProcessSortMode = .cpu
+    public var monitorLedgerTab: MonitorLedgerTab = .cpu
     public var thermal: ThermalSeverity = .nominal
     public var runningMaintenanceTask: MaintenanceTaskKind?
     public var completedMaintenanceTasks: [MaintenanceTaskKind: Date] = [:]
@@ -86,7 +88,8 @@ public final class TelemetryStore {
                         tel.readBatterySnapshot(),
                         tel.readSystemInfo(),
                         tel.readThermalSeverity(),
-                        fetchProcs ? tel.readTopProcesses(limit: 10, sortBy: sortMode) : nil,
+                        fetchProcs ? tel.readTopProcesses(limit: 14, sortBy: sortMode) : nil,
+                        fetchProcs ? tel.readListeningPorts() : nil,
                         fetchIO ? tel.readNetworkSnapshot() : nil,
                         monitorActive ? tel.readDiskIOSnapshot() : nil
                     )
@@ -109,14 +112,17 @@ public final class TelemetryStore {
                 if let procs = snap.6 {
                     self.topProcesses = procs
                 }
-                if let netSnap = snap.7 {
+                if let ports = snap.7 {
+                    self.listeningPorts = ports
+                }
+                if let netSnap = snap.8 {
                     self.network = netSnap
                     self.networkHistory.append(netSnap.totalBytesPerSec)
                     if self.networkHistory.count > 24 {
                         self.networkHistory.removeFirst(self.networkHistory.count - 24)
                     }
                 }
-                if let diskSnap = snap.8 {
+                if let diskSnap = snap.9 {
                     self.diskIO = diskSnap
                     self.diskIOHistory.append(diskSnap.totalBytesPerSec)
                     if self.diskIOHistory.count > 24 {
@@ -153,15 +159,39 @@ public final class TelemetryStore {
     public func refreshTopProcessesNow() async {
         let tel = provider
         let sortMode = processSortMode
-        let procs = await Task.detached(priority: .userInitiated) {
-            tel.readTopProcesses(limit: 10, sortBy: sortMode)
+        let (procs, ports) = await Task.detached(priority: .userInitiated) {
+            (tel.readTopProcesses(limit: 14, sortBy: sortMode), tel.readListeningPorts())
         }.value
         topProcesses = procs
+        listeningPorts = ports
+    }
+
+    public func refreshListeningPortsNow() async {
+        let tel = provider
+        let ports = await Task.detached(priority: .userInitiated) {
+            tel.readListeningPorts()
+        }.value
+        listeningPorts = ports
     }
 
     public func setProcessSortMode(_ mode: ProcessSortMode) async {
         processSortMode = mode
+        monitorLedgerTab = (mode == .cpu) ? .cpu : .memory
         await refreshTopProcessesNow()
+    }
+
+    public func selectMonitorLedgerTab(_ tab: MonitorLedgerTab) async {
+        monitorLedgerTab = tab
+        switch tab {
+        case .cpu:
+            processSortMode = .cpu
+            await refreshTopProcessesNow()
+        case .memory:
+            processSortMode = .memory
+            await refreshTopProcessesNow()
+        case .ports:
+            await refreshListeningPortsNow()
+        }
     }
 
     public func refreshAPFSSnapshots() async {
@@ -213,17 +243,23 @@ public final class TelemetryStore {
         return res
     }
 
-    /// Gracefully quits a user GUI application process by PID.
-    public func quitUserProcess(_ proc: ProcessSnapshot) -> (success: Bool, message: String) {
-        guard proc.id != ProcessInfo.processInfo.processIdentifier else {
-            return (false, "Cannot quit Luster from inside Luster.")
-        }
-        guard let app = NSRunningApplication(processIdentifier: proc.id) else {
-            return (false, "\(proc.name) is a background/system process and cannot be quit safely from here.")
-        }
-        if app.terminate() {
-            return (true, "Sent quit signal to \(app.localizedName ?? proc.name).")
-        }
-        return (false, "\(app.localizedName ?? proc.name) did not respond to quit request.")
+    /// Gracefully stops (SIGTERM / app.terminate) or force-kills (SIGKILL) any user-owned non-protected process.
+    public func quitUserProcess(_ proc: ProcessSnapshot, forceKill: Bool = false) -> (success: Bool, message: String) {
+        provider.terminateUserProcess(
+            pid: proc.id,
+            name: proc.name,
+            executablePath: proc.executablePath,
+            forceKill: forceKill
+        )
+    }
+
+    /// Stops or force-kills the user-owned process holding an active listening TCP port.
+    public func stopPortProcess(_ port: ListeningPortSnapshot, forceKill: Bool = false) -> (success: Bool, message: String) {
+        provider.terminateUserProcess(
+            pid: port.pid,
+            name: "\(port.processName) (:\(port.port))",
+            executablePath: port.executablePath,
+            forceKill: forceKill
+        )
     }
 }

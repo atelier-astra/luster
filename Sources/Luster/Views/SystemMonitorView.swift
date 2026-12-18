@@ -9,6 +9,10 @@ struct SystemMonitorView: View {
     let vm: LusterViewModel
     let palette: StudioPalette
 
+    @State private var ledgerFilter: String = ""
+    @State private var processToForceKill: ProcessSnapshot?
+    @State private var portToForceKill: ListeningPortSnapshot?
+
     private var pressureColor: Color {
         switch vm.telemetry.memory.pressureLevel {
         case .normal: palette.sage
@@ -76,6 +80,40 @@ struct SystemMonitorView: View {
         }
         .sheet(isPresented: Bindable(vm.telemetry).showSnapshotsSheet) {
             apfsSnapshotsSheet
+        }
+        .alert(
+            "Force Kill Process?",
+            isPresented: Binding(
+                get: { processToForceKill != nil },
+                set: { if !$0 { processToForceKill = nil } }
+            ),
+            presenting: processToForceKill
+        ) { proc in
+            Button("Cancel", role: .cancel) { processToForceKill = nil }
+            Button("Force Kill (SIGKILL)", role: .destructive) {
+                let target = proc
+                processToForceKill = nil
+                Task { await vm.quitProcess(target, forceKill: true) }
+            }
+        } message: { proc in
+            Text("Immediately terminate \(proc.name) (PID \(proc.id)) with SIGKILL? Any unsaved work in this process will be lost.")
+        }
+        .alert(
+            "Force Kill Process on Port?",
+            isPresented: Binding(
+                get: { portToForceKill != nil },
+                set: { if !$0 { portToForceKill = nil } }
+            ),
+            presenting: portToForceKill
+        ) { port in
+            Button("Cancel", role: .cancel) { portToForceKill = nil }
+            Button("Force Kill (SIGKILL)", role: .destructive) {
+                let target = port
+                portToForceKill = nil
+                Task { await vm.stopListeningPort(target, forceKill: true) }
+            }
+        } message: { port in
+            Text("Immediately terminate \(port.processName) (PID \(port.pid)) listening on :\(port.port) with SIGKILL? Active connections will drop.")
         }
     }
 
@@ -345,39 +383,140 @@ struct SystemMonitorView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: - Bottom Panels: Top Processes & Quick Maintenance
+    // MARK: - Bottom Panels: Top Processes, Active Ports & Quick Maintenance
+
+    private var filteredPorts: [ListeningPortSnapshot] {
+        let q = ledgerFilter.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return vm.telemetry.listeningPorts }
+        return vm.telemetry.listeningPorts.filter {
+            String($0.port).localizedCaseInsensitiveContains(q)
+                || $0.processName.localizedCaseInsensitiveContains(q)
+                || String($0.pid).localizedCaseInsensitiveContains(q)
+                || $0.bindAddress.localizedCaseInsensitiveContains(q)
+                || $0.displayBind.localizedCaseInsensitiveContains(q)
+                || ($0.serviceHint?.localizedCaseInsensitiveContains(q) ?? false)
+        }
+    }
 
     private var topProcessesPanel: some View {
-        let sortBinding = Binding<ProcessSortMode>(
-            get: { vm.telemetry.processSortMode },
-            set: { mode in
-                vm.telemetry.processSortMode = mode
-                Task { await vm.telemetry.refreshTopProcessesNow() }
+        let ledgerTabBinding = Binding<MonitorLedgerTab>(
+            get: { vm.telemetry.monitorLedgerTab },
+            set: { tab in
+                Task { await vm.telemetry.selectMonitorLedgerTab(tab) }
             }
         )
+        let isPorts = vm.telemetry.monitorLedgerTab == .ports
 
         return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Top Active Processes")
+            HStack(spacing: 8) {
+                Text(isPorts ? "Active Listening Ports" : "Top Active Processes")
                     .font(.system(size: 16, design: .serif))
                     .foregroundStyle(palette.inkPrimary)
-                Spacer()
+                    .lineLimit(1)
+                Spacer(minLength: 6)
                 StudioSegmentedControl(
-                    items: ProcessSortMode.allCases,
-                    selection: sortBinding,
-                    title: { "By \($0.title)" },
+                    items: MonitorLedgerTab.allCases,
+                    selection: ledgerTabBinding,
+                    title: { tab in
+                        if tab == .ports && !vm.telemetry.listeningPorts.isEmpty {
+                            return "Ports (\(vm.telemetry.listeningPorts.count))"
+                        }
+                        return tab.title
+                    },
                     palette: palette,
                     compact: true
                 )
             }
 
+            if isPorts {
+                HStack(spacing: 8) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(palette.inkTertiary)
+                        TextField("Filter port, process, or PID…", text: $ledgerFilter)
+                            .textFieldStyle(.plain)
+                            .focusEffectDisabled()
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(palette.inkPrimary)
+                        if !ledgerFilter.isEmpty {
+                            Button { ledgerFilter = "" } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(palette.inkTertiary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(palette.surfaceSubtle)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    .strokeBorder(palette.hairline, lineWidth: 0.75)
+                            )
+                    )
+
+                    Button {
+                        Task { await vm.telemetry.refreshListeningPortsNow() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(palette.inkSecondary)
+                            .frame(width: 24, height: 24)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    .strokeBorder(palette.hairlineStrong, lineWidth: 0.75)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .help("Refresh active listening TCP ports")
+                }
+            }
+
             Rectangle().fill(palette.hairline).frame(height: 0.85)
 
-            ScrollView(showsIndicators: false) {
-                LazyVStack(spacing: 0) {
-                    ForEach(vm.telemetry.topProcesses) { proc in
-                        processRow(proc)
-                        Rectangle().fill(palette.hairline).frame(height: 0.75)
+            if isPorts {
+                if filteredPorts.isEmpty {
+                    VStack(spacing: 6) {
+                        Spacer()
+                        Image(systemName: "network")
+                            .font(.system(size: 18))
+                            .foregroundStyle(palette.inkTertiary)
+                        Text(vm.telemetry.listeningPorts.isEmpty ? "No active user TCP listeners" : "No matching ports")
+                            .font(.system(size: 13.5, design: .serif))
+                            .foregroundStyle(palette.inkPrimary)
+                        Text(
+                            vm.telemetry.listeningPorts.isEmpty
+                                ? "Start a local dev server, database, or Ollama to inspect & manage its port here."
+                                : "Try clearing your filter query."
+                        )
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(palette.inkTertiary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 320)
+                        Spacer()
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView(showsIndicators: false) {
+                        LazyVStack(spacing: 0) {
+                            ForEach(filteredPorts) { port in
+                                portRow(port)
+                                Rectangle().fill(palette.hairline).frame(height: 0.75)
+                            }
+                        }
+                    }
+                }
+            } else {
+                ScrollView(showsIndicators: false) {
+                    LazyVStack(spacing: 0) {
+                        ForEach(vm.telemetry.topProcesses) { proc in
+                            processRow(proc)
+                            Rectangle().fill(palette.hairline).frame(height: 0.75)
+                        }
                     }
                 }
             }
@@ -398,9 +537,9 @@ struct SystemMonitorView: View {
                     .resizable()
                     .frame(width: 17, height: 17)
             } else {
-                Image(systemName: "gearshape")
+                Image(systemName: proc.canTerminate ? "terminal" : "gearshape")
                     .font(.system(size: 10.5))
-                    .foregroundStyle(palette.inkTertiary)
+                    .foregroundStyle(proc.canTerminate ? palette.inkSecondary : palette.inkTertiary)
                     .frame(width: 17, height: 17)
             }
 
@@ -426,14 +565,14 @@ struct SystemMonitorView: View {
                 .frame(width: 60, alignment: .trailing)
 
             Group {
-                if runningApp != nil && proc.id != ProcessInfo.processInfo.processIdentifier {
-                    Button { Task { await vm.quitProcess(proc) } } label: {
+                if proc.canTerminate {
+                    Button { Task { await vm.quitProcess(proc, forceKill: false) } } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(palette.inkTertiary)
+                            .foregroundStyle(palette.inkSecondary)
                     }
                     .buttonStyle(.plain)
-                    .help("Gracefully quit \(proc.name)")
+                    .help("Stop \(proc.name) (SIGTERM) · Right-click for Force Kill")
                 } else {
                     Color.clear
                 }
@@ -442,6 +581,171 @@ struct SystemMonitorView: View {
         }
         .padding(.vertical, 7.5)
         .studioLedgerRow(palette: palette)
+        .help(proc.executablePath ?? proc.name)
+        .contextMenu {
+            if proc.canTerminate {
+                Button {
+                    Task { await vm.quitProcess(proc, forceKill: false) }
+                } label: {
+                    Label("Stop Process (SIGTERM)", systemImage: "stop.circle")
+                }
+                Button(role: .destructive) {
+                    processToForceKill = proc
+                } label: {
+                    Label("Force Kill (SIGKILL)…", systemImage: "bolt.slash")
+                }
+                Divider()
+            }
+            if let path = proc.executablePath {
+                Button {
+                    vm.revealInFinder(path)
+                } label: {
+                    Label("Reveal Executable in Finder", systemImage: "folder")
+                }
+            }
+            Button {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(String(proc.id), forType: .string)
+                vm.showBanner("Copied PID \(proc.id)")
+            } label: {
+                Label("Copy PID (\(proc.id))", systemImage: "doc.on.doc")
+            }
+        }
+    }
+
+    private func portRow(_ port: ListeningPortSnapshot) -> some View {
+        let runningApp = NSRunningApplication(processIdentifier: port.pid)
+
+        return HStack(spacing: 9) {
+            Text(":\(String(port.port))")
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .foregroundStyle(port.isExposedToNetwork ? palette.amber : palette.inkPrimary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .frame(minWidth: 56, alignment: .center)
+                .background(
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(palette.surfaceSubtle)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .strokeBorder(
+                                    port.isExposedToNetwork ? palette.amber.opacity(0.45) : palette.hairlineStrong,
+                                    lineWidth: 0.75
+                                )
+                        )
+                )
+
+            if let bundlePath = runningApp?.bundleURL?.path {
+                Image(nsImage: vm.apps.icon(for: bundlePath))
+                    .resizable()
+                    .frame(width: 17, height: 17)
+            } else {
+                Image(systemName: "terminal")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(palette.inkSecondary)
+                    .frame(width: 17, height: 17)
+            }
+
+            VStack(alignment: .leading, spacing: 1.5) {
+                HStack(spacing: 5) {
+                    Text(port.processName)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(palette.inkPrimary)
+                        .lineLimit(1)
+                    if let hint = port.serviceHint {
+                        StudioStampBadge(text: hint.uppercased(), tint: palette.slate)
+                    }
+                    if port.isExposedToNetwork {
+                        StudioStampBadge(text: "LAN", tint: palette.amber)
+                    }
+                }
+                Text("\(port.displayBind) · PID \(String(port.pid))")
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundStyle(palette.inkTertiary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 6)
+
+            HStack(spacing: 8) {
+                if let url = port.browserURL {
+                    Button { NSWorkspace.shared.open(url) } label: {
+                        Image(systemName: "arrow.up.right.square")
+                            .font(.system(size: 11))
+                            .foregroundStyle(palette.inkSecondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Open \(url.absoluteString) in browser")
+                }
+
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(port.copyableEndpoint, forType: .string)
+                    vm.showBanner("Copied \(port.copyableEndpoint)")
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(palette.inkSecondary)
+                }
+                .buttonStyle(.plain)
+                .help("Copy \(port.copyableEndpoint)")
+
+                Group {
+                    if port.canTerminate {
+                        Button { Task { await vm.stopListeningPort(port, forceKill: false) } } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(palette.terracotta)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Stop \(port.processName) on :\(port.port) (SIGTERM) · Right-click for Force Kill")
+                    } else {
+                        Color.clear
+                    }
+                }
+                .frame(width: 16, height: 16)
+            }
+        }
+        .padding(.vertical, 7.5)
+        .studioLedgerRow(palette: palette)
+        .help(port.executablePath ?? "\(port.processName) (\(port.bindAddress):\(port.port))")
+        .contextMenu {
+            if let url = port.browserURL {
+                Button {
+                    NSWorkspace.shared.open(url)
+                } label: {
+                    Label("Open \(url.absoluteString)", systemImage: "safari")
+                }
+            }
+            Button {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(port.copyableEndpoint, forType: .string)
+                vm.showBanner("Copied \(port.copyableEndpoint)")
+            } label: {
+                Label("Copy \(port.copyableEndpoint)", systemImage: "doc.on.doc")
+            }
+            if port.canTerminate {
+                Divider()
+                Button {
+                    Task { await vm.stopListeningPort(port, forceKill: false) }
+                } label: {
+                    Label("Stop Process (SIGTERM)", systemImage: "stop.circle")
+                }
+                Button(role: .destructive) {
+                    portToForceKill = port
+                } label: {
+                    Label("Force Kill (SIGKILL)…", systemImage: "bolt.slash")
+                }
+            }
+            if let path = port.executablePath {
+                Divider()
+                Button {
+                    vm.revealInFinder(path)
+                } label: {
+                    Label("Reveal Executable in Finder", systemImage: "folder")
+                }
+            }
+        }
     }
 
     private var maintenancePanel: some View {

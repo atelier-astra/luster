@@ -598,3 +598,81 @@ struct ScannerTests {
         #expect(!SystemScanner.isCacheForRunningApp(cacheFolderName: "com.example.closedapp", runningBundleIDs: runningIDs, runningAppNames: runningNames))
     }
 }
+
+@Suite("Live Monitor Ports & Process Safety")
+struct TelemetryPortsAndSafetyTests {
+    @Test("Darwin libproc readListeningPorts detects an active in-process TCP listener")
+    func libprocListeningPortDetection() throws {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        #expect(fd >= 0)
+        guard fd >= 0 else { return }
+        defer { close(fd) }
+
+        var opt: Int32 = 1
+        _ = setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &opt, socklen_t(MemoryLayout<Int32>.size))
+
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = in_port_t(0).bigEndian
+        addr.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
+
+        let bindRes = withUnsafePointer(to: &addr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockPtr in
+                bind(fd, sockPtr, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        #expect(bindRes == 0)
+        #expect(listen(fd, 1) == 0)
+
+        var boundAddr = sockaddr_in()
+        var boundLen = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let nameRes = withUnsafeMutablePointer(to: &boundAddr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockPtr in
+                getsockname(fd, sockPtr, &boundLen)
+            }
+        }
+        #expect(nameRes == 0)
+        let ephemeralPort = UInt16(bigEndian: boundAddr.sin_port)
+        #expect(ephemeralPort > 0)
+
+        let tel = SystemTelemetry()
+        let t0 = CFAbsoluteTimeGetCurrent()
+        let ports = tel.readListeningPorts()
+        let ms = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+        print(String(format: "[Luster Bench] libproc readListeningPorts: %.2fms (%d active user listeners, zero lsof fork)", ms, ports.count))
+
+        let selfPID = getpid()
+        let hit = try #require(ports.first { $0.pid == selfPID && $0.port == ephemeralPort })
+        #expect(hit.bindAddress == "127.0.0.1")
+        #expect(hit.displayBind == "localhost")
+        #expect(hit.isExposedToNetwork == false)
+        #expect(hit.copyableEndpoint == "localhost:\(ephemeralPort)")
+        #expect(hit.canTerminate == false) // Luster protects its own PID
+    }
+
+    @Test("System process termination guards and ListeningPortSnapshot helpers")
+    func processGuardsAndPortClassification() {
+        let selfPID = getpid()
+        #expect(SystemTelemetry.isProtectedProcess(pid: 1, name: "launchd", executablePath: "/sbin/launchd"))
+        #expect(SystemTelemetry.isProtectedProcess(pid: selfPID, name: "Luster", executablePath: nil))
+        #expect(SystemTelemetry.isProtectedProcess(pid: 420, name: "WindowServer", executablePath: nil))
+        #expect(SystemTelemetry.isProtectedProcess(pid: 421, name: "Finder", executablePath: "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder"))
+        #expect(SystemTelemetry.isProtectedProcess(pid: 422, name: "Dock", executablePath: nil))
+        #expect(SystemTelemetry.isProtectedProcess(pid: 423, name: "customhelper", executablePath: "/usr/libexec/customhelper"))
+
+        #expect(!SystemTelemetry.isProtectedProcess(pid: 99_991, name: "node", executablePath: "/opt/homebrew/bin/node"))
+        #expect(!SystemTelemetry.isProtectedProcess(pid: 99_992, name: "python3", executablePath: "/usr/local/bin/python3"))
+        #expect(!SystemTelemetry.isProtectedProcess(pid: 99_993, name: "ollama", executablePath: "/opt/homebrew/bin/ollama"))
+
+        let lanVite = ListeningPortSnapshot(port: 5173, pid: 12345, processName: "node", bindAddress: "0.0.0.0")
+        #expect(lanVite.isExposedToNetwork == true)
+        #expect(lanVite.displayBind == "0.0.0.0 (LAN)")
+        #expect(lanVite.serviceHint == "Vite")
+
+        let localOllama = ListeningPortSnapshot(port: 11434, pid: 12346, processName: "ollama", bindAddress: "127.0.0.1")
+        #expect(localOllama.isExposedToNetwork == false)
+        #expect(localOllama.displayBind == "localhost")
+        #expect(localOllama.serviceHint == "Ollama")
+    }
+}

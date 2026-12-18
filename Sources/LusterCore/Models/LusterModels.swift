@@ -94,6 +94,22 @@ public enum ProcessSortMode: String, CaseIterable, Identifiable, Codable, Sendab
     }
 }
 
+public enum MonitorLedgerTab: String, CaseIterable, Identifiable, Sendable {
+    case cpu
+    case memory
+    case ports
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .cpu: "CPU"
+        case .memory: "Memory"
+        case .ports: "Ports"
+        }
+    }
+}
+
 public enum AppSortMode: String, CaseIterable, Identifiable, Codable, Sendable {
     case size
     case name
@@ -1212,12 +1228,99 @@ public struct ProcessSnapshot: Identifiable, Sendable {
     public let name: String
     public let cpuPercent: Double
     public let memoryMB: Double
+    public let executablePath: String?
+    public let canTerminate: Bool
 
-    public init(id: Int32, name: String, cpuPercent: Double, memoryMB: Double) {
+    public init(
+        id: Int32,
+        name: String,
+        cpuPercent: Double,
+        memoryMB: Double,
+        executablePath: String? = nil,
+        canTerminate: Bool = false
+    ) {
         self.id = id
         self.name = name
         self.cpuPercent = cpuPercent
         self.memoryMB = memoryMB
+        self.executablePath = executablePath
+        self.canTerminate = canTerminate
+    }
+}
+
+public struct ListeningPortSnapshot: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let port: UInt16
+    public let pid: Int32
+    public let processName: String
+    public let executablePath: String?
+    public let bindAddress: String
+    public let isIPv6: Bool
+    public let canTerminate: Bool
+
+    public init(
+        port: UInt16,
+        pid: Int32,
+        processName: String,
+        executablePath: String? = nil,
+        bindAddress: String,
+        isIPv6: Bool = false,
+        canTerminate: Bool = true
+    ) {
+        self.id = "\(pid):\(port):\(bindAddress)"
+        self.port = port
+        self.pid = pid
+        self.processName = processName
+        self.executablePath = executablePath
+        self.bindAddress = bindAddress
+        self.isIPv6 = isIPv6
+        self.canTerminate = canTerminate
+    }
+
+    public var isExposedToNetwork: Bool {
+        bindAddress == "0.0.0.0"
+            || bindAddress == "::"
+            || (!bindAddress.hasPrefix("127.") && bindAddress != "::1" && bindAddress != "localhost")
+    }
+
+    public var displayBind: String {
+        if bindAddress == "127.0.0.1" || bindAddress == "::1" {
+            return "localhost"
+        }
+        if bindAddress == "0.0.0.0" || bindAddress == "::" {
+            return "0.0.0.0 (LAN)"
+        }
+        return bindAddress
+    }
+
+    public var copyableEndpoint: String {
+        "localhost:\(port)"
+    }
+
+    public var browserURL: URL? {
+        URL(string: "http://localhost:\(port)")
+    }
+
+    public var serviceHint: String? {
+        switch port {
+        case 3000, 3001: return "Web / Next"
+        case 4000: return "API / Dev"
+        case 4200: return "Angular"
+        case 4321: return "Astro"
+        case 5000, 5001: return "App / Flask"
+        case 5173, 5174, 4173: return "Vite"
+        case 5432, 5433: return "Postgres"
+        case 6379: return "Redis"
+        case 8000, 8008, 8080, 8081: return "HTTP"
+        case 8443: return "HTTPS"
+        case 8888: return "Jupyter"
+        case 9000, 9090: return "Metrics"
+        case 11434: return "Ollama"
+        case 1234: return "LM Studio"
+        case 3306: return "MySQL"
+        case 27017: return "MongoDB"
+        default: return nil
+        }
     }
 }
 

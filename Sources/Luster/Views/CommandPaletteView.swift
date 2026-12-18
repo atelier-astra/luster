@@ -42,8 +42,12 @@ struct CommandPaletteView: View {
             PaletteCommand(id: "nav-apps", title: "Go to Apps & Launch Agents", subtitle: "Uninstall apps, leftovers & login agents", icon: "square.grid.2x2", category: "Navigate", shortcut: "⌘4") {
                 vm.isShowingSettings = false; vm.selectedTab = .apps
             },
-            PaletteCommand(id: "nav-monitor", title: "Go to Live Monitor", subtitle: "CPU, Memory, Network, Disk I/O & Maintenance", icon: "gauge.with.dots.needle.67percent", category: "Navigate", shortcut: "⌘5") {
+            PaletteCommand(id: "nav-monitor", title: "Go to Live Monitor", subtitle: "CPU, Memory, Active Ports, Network, Disk I/O & Maintenance", icon: "gauge.with.dots.needle.67percent", category: "Navigate", shortcut: "⌘5") {
                 vm.isShowingSettings = false; vm.selectedTab = .monitor
+            },
+            PaletteCommand(id: "nav-ports", title: "Inspect Active Listening Ports", subtitle: "Live local TCP sockets, localhost/LAN bindings & quick stop", icon: "network", category: "Monitor", shortcut: nil) {
+                vm.isShowingSettings = false; vm.selectedTab = .monitor
+                Task { await vm.telemetry.selectMonitorLedgerTab(.ports) }
             },
             PaletteCommand(id: "act-scan-smart", title: "Run Smart Care Scan", subtitle: "Inspect caches, logs, previews & Trash", icon: "arrow.clockwise", category: "Actions", shortcut: "⌘R") {
                 vm.isShowingSettings = false; vm.selectedTab = .smartCare
