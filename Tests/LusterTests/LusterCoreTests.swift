@@ -62,9 +62,9 @@ struct FormattingAndModelsTests {
         decoder.dateDecodingStrategy = .iso8601
         let decoded = try decoder.decode(LusterPreferences.self, from: Data(legacyJSON.utf8))
         #expect(decoded.themeID == .kyotoSlate)
-        #expect(decoded.surfaceMode == .blackboard)
+        #expect(decoded.surfaceMode == .system)
         #expect(decoded.isTranslucentGlass == true)
-        #expect(decoded.translucencyLevel == 0.40)
+        #expect(decoded.translucencyLevel == 1.0)
         #expect(decoded.subtleMotionEnabled == true)
         #expect(decoded.hasCompletedOnboarding == true)
         #expect(decoded.soundEnabled == false)
@@ -108,8 +108,9 @@ struct PreferencesStoreTests {
 
         store.addExclusion("/Users/test/Library/Caches/KeepMe")
         store.menuBarMode = .diskAndCPU
-        #expect(store.surfaceMode == .blackboard)
-        store.toggleSurfaceMode()
+        #expect(store.surfaceMode == .system)
+        #expect(store.translucencyLevel == 1.0)
+        store.toggleSurfaceMode(currentlyDark: true)
         #expect(store.surfaceMode == .paper)
         #expect(store.subtleMotionEnabled == true)
         #expect(store.hasCompletedOnboarding == false)

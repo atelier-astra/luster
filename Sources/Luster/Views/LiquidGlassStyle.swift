@@ -544,7 +544,7 @@ struct StudioDraftingSlider: View {
     let title: String
     @Binding var value: Double
     let palette: StudioPalette
-    var defaultValue: Double = 0.40
+    var defaultValue: Double = 1.0
     var leadingLabel: String = "MATTE"
     var trailingLabel: String = "FROSTED"
     var compact: Bool = false
@@ -598,7 +598,7 @@ struct StudioDraftingSlider: View {
                         for i in 0...ticks {
                             let frac = CGFloat(i) / CGFloat(ticks)
                             let x = thumbDiameter * 0.5 + usableWidth * frac
-                            let major = (i == 0 || i == 4 || i == 10)
+                            let major = (i == 0 || i == 5 || i == 10)
                             let tickH: CGFloat = major ? 5.5 : 3.5
                             var p = Path()
                             p.move(to: CGPoint(x: x, y: sz.height - tickH))

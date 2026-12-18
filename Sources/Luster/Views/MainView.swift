@@ -476,7 +476,7 @@ struct MainView: View {
                     if collapsed {
                         VStack(spacing: 6) {
                             Button {
-                                vm.prefs.toggleSurfaceMode()
+                                vm.prefs.toggleSurfaceMode(currentlyDark: palette.isDark)
                             } label: {
                                 Image(systemName: palette.isDark ? "doc.plaintext" : "moon.fill")
                                     .font(.system(size: 11.5))
@@ -518,7 +518,7 @@ struct MainView: View {
                     } else {
                         HStack(spacing: 6) {
                             Button {
-                                vm.prefs.toggleSurfaceMode()
+                                vm.prefs.toggleSurfaceMode(currentlyDark: palette.isDark)
                             } label: {
                                 HStack(spacing: 5) {
                                     Image(systemName: palette.isDark ? "doc.plaintext" : "moon.fill")
@@ -780,7 +780,7 @@ struct MainView: View {
                                 title: "Translucency Intensity",
                                 value: Bindable(vm.prefs).translucencyLevel,
                                 palette: palette,
-                                defaultValue: 0.40
+                                defaultValue: 1.0
                             )
                             .transition(.opacity.combined(with: .move(edge: .top)))
                         }

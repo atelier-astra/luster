@@ -1403,10 +1403,10 @@ public struct CleanupRecord: Identifiable, Codable, Sendable {
 }
 
 public struct LusterPreferences: Codable, Sendable {
-    public var surfaceMode: LusterSurfaceMode = .blackboard
+    public var surfaceMode: LusterSurfaceMode = .system
     public var themeID: LusterThemeID = .atelierAstra
     public var isTranslucentGlass: Bool = true
-    public var translucencyLevel: Double = 0.40
+    public var translucencyLevel: Double = 1.0
     public var subtleMotionEnabled: Bool = true
     public var hasCompletedOnboarding: Bool = false
     public var soundEnabled: Bool = true
@@ -1425,10 +1425,10 @@ public struct LusterPreferences: Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        surfaceMode = try c.decodeIfPresent(LusterSurfaceMode.self, forKey: .surfaceMode) ?? .blackboard
+        surfaceMode = try c.decodeIfPresent(LusterSurfaceMode.self, forKey: .surfaceMode) ?? .system
         themeID = try c.decodeIfPresent(LusterThemeID.self, forKey: .themeID) ?? .atelierAstra
         isTranslucentGlass = try c.decodeIfPresent(Bool.self, forKey: .isTranslucentGlass) ?? true
-        let rawTranslucency = try c.decodeIfPresent(Double.self, forKey: .translucencyLevel) ?? 0.40
+        let rawTranslucency = try c.decodeIfPresent(Double.self, forKey: .translucencyLevel) ?? 1.0
         translucencyLevel = min(1.0, max(0.0, rawTranslucency))
         subtleMotionEnabled = try c.decodeIfPresent(Bool.self, forKey: .subtleMotionEnabled) ?? true
         // Existing users upgrading from earlier versions skip fresh-install onboarding automatically.

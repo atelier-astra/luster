@@ -5,7 +5,7 @@ import ServiceManagement
 @Observable
 @MainActor
 public final class PreferencesStore {
-    public var surfaceMode: LusterSurfaceMode = .blackboard {
+    public var surfaceMode: LusterSurfaceMode = .system {
         didSet { persist() }
     }
     public var themeID: LusterThemeID = .atelierAstra {
@@ -14,7 +14,7 @@ public final class PreferencesStore {
     public var isTranslucentGlass: Bool = true {
         didSet { persist() }
     }
-    public var translucencyLevel: Double = 0.40 {
+    public var translucencyLevel: Double = 1.0 {
         didSet {
             let clamped = min(1.0, max(0.0, translucencyLevel))
             if clamped != translucencyLevel {
@@ -94,11 +94,11 @@ public final class PreferencesStore {
         refreshLaunchAtLoginStatus()
     }
 
-    public func toggleSurfaceMode() {
+    public func toggleSurfaceMode(currentlyDark: Bool = true) {
         switch surfaceMode {
         case .blackboard: surfaceMode = .paper
         case .paper: surfaceMode = .blackboard
-        case .system: surfaceMode = .paper
+        case .system: surfaceMode = currentlyDark ? .paper : .blackboard
         }
     }
 

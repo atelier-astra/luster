@@ -192,11 +192,13 @@ struct OnboardingOverlayView: View {
                     .foregroundStyle(palette.inkSecondary)
             }
 
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
+                systemSplitSurfaceCard
+
                 surfaceCard(
                     mode: .blackboard,
-                    title: "Matte Blackboard",
-                    detail: "Mineral slate & warm chalk",
+                    title: "Blackboard",
+                    detail: "Mineral slate & chalk",
                     bg: Color(red: 0.090, green: 0.102, blue: 0.098),
                     rail: Color(red: 0.071, green: 0.082, blue: 0.078),
                     ink: Color(red: 0.941, green: 0.925, blue: 0.890),
@@ -206,7 +208,7 @@ struct OnboardingOverlayView: View {
                 surfaceCard(
                     mode: .paper,
                     title: "Archival Paper",
-                    detail: "Cotton rag & charcoal ink",
+                    detail: "Cotton & charcoal",
                     bg: Color(red: 0.969, green: 0.957, blue: 0.929),
                     rail: Color(red: 0.937, green: 0.925, blue: 0.890),
                     ink: Color(red: 0.102, green: 0.098, blue: 0.090),
@@ -237,7 +239,7 @@ struct OnboardingOverlayView: View {
                         title: "Translucency",
                         value: Bindable(vm.prefs).translucencyLevel,
                         palette: palette,
-                        defaultValue: 0.40,
+                        defaultValue: 1.0,
                         compact: true
                     )
                     .transition(.opacity.combined(with: .move(edge: .top)))
@@ -246,6 +248,77 @@ struct OnboardingOverlayView: View {
             .padding(.top, 2)
             .animation(.easeOut(duration: 0.16), value: vm.prefs.isTranslucentGlass)
         }
+    }
+
+    private var systemSplitSurfaceCard: some View {
+        let active = vm.prefs.surfaceMode == .system
+        let darkBg = Color(red: 0.090, green: 0.102, blue: 0.098)
+        let darkInk = Color(red: 0.941, green: 0.925, blue: 0.890)
+        let darkAccent = Color(red: 0.898, green: 0.710, blue: 0.404)
+        let lightBg = Color(red: 0.969, green: 0.957, blue: 0.929)
+        let lightInk = Color(red: 0.102, green: 0.098, blue: 0.090)
+        let lightAccent = Color(red: 0.706, green: 0.510, blue: 0.165)
+
+        return Button {
+            vm.prefs.surfaceMode = .system
+        } label: {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(spacing: 0) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Circle().fill(darkAccent).frame(width: 5, height: 5)
+                        RoundedRectangle(cornerRadius: 1).fill(darkInk.opacity(0.65)).frame(width: 28, height: 3.5)
+                        RoundedRectangle(cornerRadius: 1).fill(darkInk.opacity(0.24)).frame(width: 22, height: 2.5)
+                        Spacer()
+                    }
+                    .padding(7)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .background(darkBg)
+
+                    Rectangle().fill(palette.hairlineStrong).frame(width: 0.75)
+
+                    VStack(alignment: .leading, spacing: 5) {
+                        Circle().fill(lightAccent).frame(width: 5, height: 5)
+                        RoundedRectangle(cornerRadius: 1).fill(lightInk.opacity(0.65)).frame(width: 28, height: 3.5)
+                        RoundedRectangle(cornerRadius: 1).fill(lightInk.opacity(0.24)).frame(width: 22, height: 2.5)
+                        Spacer()
+                    }
+                    .padding(7)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .background(lightBg)
+                }
+                .frame(height: 68)
+                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(palette.hairlineStrong, lineWidth: 0.75))
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        Text("Match macOS")
+                            .font(.system(size: 12, weight: active ? .semibold : .medium))
+                            .foregroundStyle(palette.inkPrimary)
+                            .lineLimit(1)
+                        Text("Auto Light / Dark")
+                            .font(.system(size: 10))
+                            .foregroundStyle(palette.inkSecondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 2)
+                    Image(systemName: active ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 13))
+                        .foregroundStyle(active ? palette.amber : palette.inkTertiary)
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(active ? palette.surfaceSubtle : Color.clear)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(active ? palette.inkPrimary : palette.hairline, lineWidth: active ? 1.25 : 0.8)
+                    )
+            )
+        }
+        .buttonStyle(.plain)
     }
 
     private func surfaceCard(
@@ -266,29 +339,29 @@ struct OnboardingOverlayView: View {
                 HStack(spacing: 0) {
                     VStack(alignment: .leading, spacing: 5) {
                         Circle().fill(accent).frame(width: 5, height: 5)
-                        RoundedRectangle(cornerRadius: 1).fill(ink.opacity(0.45)).frame(width: 24, height: 2.5)
-                        RoundedRectangle(cornerRadius: 1).fill(ink.opacity(0.22)).frame(width: 20, height: 2.5)
-                        RoundedRectangle(cornerRadius: 1).fill(ink.opacity(0.22)).frame(width: 18, height: 2.5)
+                        RoundedRectangle(cornerRadius: 1).fill(ink.opacity(0.45)).frame(width: 18, height: 2.5)
+                        RoundedRectangle(cornerRadius: 1).fill(ink.opacity(0.22)).frame(width: 15, height: 2.5)
+                        RoundedRectangle(cornerRadius: 1).fill(ink.opacity(0.22)).frame(width: 13, height: 2.5)
                         Spacer()
                     }
-                    .padding(7)
-                    .frame(width: 46, alignment: .leading)
+                    .padding(6)
+                    .frame(width: 34, alignment: .leading)
                     .background(rail)
 
                     Rectangle().fill(ink.opacity(0.12)).frame(width: 0.7)
 
                     VStack(alignment: .leading, spacing: 5) {
-                        RoundedRectangle(cornerRadius: 1).fill(ink.opacity(0.75)).frame(width: 48, height: 6)
+                        RoundedRectangle(cornerRadius: 1).fill(ink.opacity(0.75)).frame(width: 36, height: 5.5)
                         HStack(spacing: 2) {
-                            RoundedRectangle(cornerRadius: 1).fill(accent).frame(width: 58, height: 3.5)
+                            RoundedRectangle(cornerRadius: 1).fill(accent).frame(width: 36, height: 3.5)
                             RoundedRectangle(cornerRadius: 1).fill(ink.opacity(0.18)).frame(maxWidth: .infinity, maxHeight: 3.5)
                         }
                         Spacer()
                         RoundedRectangle(cornerRadius: 1).fill(ink.opacity(0.14)).frame(height: 0.7)
-                        RoundedRectangle(cornerRadius: 1).fill(ink.opacity(0.28)).frame(width: 72, height: 3)
+                        RoundedRectangle(cornerRadius: 1).fill(ink.opacity(0.28)).frame(width: 52, height: 3)
                         RoundedRectangle(cornerRadius: 1).fill(ink.opacity(0.14)).frame(height: 0.7)
                     }
-                    .padding(8)
+                    .padding(7)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(bg)
                 }
@@ -299,21 +372,22 @@ struct OnboardingOverlayView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 1.5) {
                         Text(title)
-                            .font(.system(size: 12.5, weight: active ? .semibold : .medium))
+                            .font(.system(size: 12, weight: active ? .semibold : .medium))
                             .foregroundStyle(palette.inkPrimary)
+                            .lineLimit(1)
                         Text(detail)
                             .font(.system(size: 10))
                             .foregroundStyle(palette.inkSecondary)
+                            .lineLimit(1)
                     }
-                    Spacer()
-                    if active {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 14))
-                            .foregroundStyle(palette.amber)
-                    }
+                    Spacer(minLength: 2)
+                    Image(systemName: active ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 13))
+                        .foregroundStyle(active ? palette.amber : palette.inkTertiary)
                 }
             }
-            .padding(11)
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(active ? palette.surfaceSubtle : Color.clear)
