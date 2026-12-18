@@ -35,8 +35,8 @@ public enum LusterTab: String, CaseIterable, Identifiable, Sendable {
 }
 
 public enum SpaceLensDisplayMode: String, CaseIterable, Identifiable, Sendable {
-    case list
     case treemap
+    case list
     case duplicates
 
     public var id: String { rawValue }

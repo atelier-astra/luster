@@ -26,11 +26,11 @@ struct CommandPaletteView: View {
             PaletteCommand(id: "nav-smart", title: "Go to Smart Care", subtitle: "System hygiene & caches", icon: "sparkles", category: "Navigate", shortcut: "⌘1") {
                 vm.isShowingSettings = false; vm.selectedTab = .smartCare
             },
-            PaletteCommand(id: "nav-lens", title: "Go to Space Lens", subtitle: "Proportional storage map", icon: "chart.pie", category: "Navigate", shortcut: "⌘2") {
-                vm.isShowingSettings = false; vm.selectedTab = .spaceLens; vm.spaceLens.displayMode = .list
-            },
-            PaletteCommand(id: "nav-treemap", title: "Open Space Lens Treemap", subtitle: "Architectural spatial folder map", icon: "square.grid.3x2", category: "Space Lens", shortcut: nil) {
+            PaletteCommand(id: "nav-lens", title: "Go to Space Lens", subtitle: "Architectural spatial folder treemap", icon: "chart.pie", category: "Navigate", shortcut: "⌘2") {
                 vm.isShowingSettings = false; vm.selectedTab = .spaceLens; vm.spaceLens.displayMode = .treemap
+            },
+            PaletteCommand(id: "nav-list", title: "Open Space Lens List View", subtitle: "Proportional ruled folder breakdown", icon: "list.bullet", category: "Space Lens", shortcut: nil) {
+                vm.isShowingSettings = false; vm.selectedTab = .spaceLens; vm.spaceLens.displayMode = .list
             },
             PaletteCommand(id: "nav-dups", title: "Find Exact Duplicate Files", subtitle: "SHA-256 duplicate finder", icon: "doc.on.doc", category: "Space Lens", shortcut: nil) {
                 vm.isShowingSettings = false; vm.selectedTab = .spaceLens; vm.spaceLens.displayMode = .duplicates

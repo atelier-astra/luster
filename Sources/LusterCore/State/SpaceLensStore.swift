@@ -13,7 +13,7 @@ public final class SpaceLensStore {
     public var isScanning: Bool = false
     public var hasScanned: Bool = false
 
-    public var displayMode: SpaceLensDisplayMode = .list
+    public var displayMode: SpaceLensDisplayMode = .treemap
     public var selectedNodeID: UUID?
 
     // Duplicate File Finder State

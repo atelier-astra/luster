@@ -178,7 +178,9 @@ public final class LusterViewModel {
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else { return }
         let targetDir = isDir.boolValue ? url : url.deletingLastPathComponent()
         selectedTab = .spaceLens
-        spaceLens.displayMode = .list
+        if spaceLens.displayMode == .duplicates {
+            spaceLens.displayMode = .treemap
+        }
         spaceLens.backStack.removeAll()
         spaceLens.forwardStack.removeAll()
         await scanSpaceLens(at: targetDir, pushStack: false, forceRefresh: false)
