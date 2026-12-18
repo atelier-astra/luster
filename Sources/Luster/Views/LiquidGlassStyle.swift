@@ -538,3 +538,142 @@ struct StudioVisualEffectBackdrop: NSViewRepresentable {
         nsView.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
     }
 }
+
+/// Precision Paper & Blackboard drafting slider with hairline ticks, ochre fill, and live percentage readout.
+struct StudioDraftingSlider: View {
+    let title: String
+    @Binding var value: Double
+    let palette: StudioPalette
+    var defaultValue: Double = 0.40
+    var leadingLabel: String = "MATTE"
+    var trailingLabel: String = "FROSTED"
+    var compact: Bool = false
+
+    @State private var isDragging = false
+
+    private var clamped: Double {
+        min(1.0, max(0.0, value))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: compact ? 5 : 7) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(title)
+                    .font(.system(size: compact ? 11 : 11.5, weight: .medium))
+                    .foregroundStyle(palette.inkSecondary)
+
+                Spacer()
+
+                if abs(clamped - defaultValue) > 0.015 {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.14)) {
+                            value = defaultValue
+                        }
+                    } label: {
+                        Text("Reset")
+                            .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle(palette.inkTertiary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Reset to \(Int((defaultValue * 100).rounded()))%")
+                }
+
+                Text("\(Int((clamped * 100).rounded()))%")
+                    .font(.system(size: compact ? 10.5 : 11, weight: .semibold, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundStyle(palette.inkPrimary)
+                    .frame(minWidth: 34, alignment: .trailing)
+            }
+
+            GeometryReader { geo in
+                let thumbDiameter: CGFloat = compact ? 12 : 13.5
+                let usableWidth = max(1, geo.size.width - thumbDiameter)
+                let fillWidth = thumbDiameter * 0.5 + usableWidth * CGFloat(clamped)
+                let thumbX = usableWidth * CGFloat(clamped)
+
+                ZStack(alignment: .leading) {
+                    // Subtle hairline scale ticks beneath the track
+                    Canvas { ctx, sz in
+                        let ticks = 10
+                        for i in 0...ticks {
+                            let frac = CGFloat(i) / CGFloat(ticks)
+                            let x = thumbDiameter * 0.5 + usableWidth * frac
+                            let major = (i == 0 || i == 4 || i == 10)
+                            let tickH: CGFloat = major ? 5.5 : 3.5
+                            var p = Path()
+                            p.move(to: CGPoint(x: x, y: sz.height - tickH))
+                            p.addLine(to: CGPoint(x: x, y: sz.height))
+                            ctx.stroke(
+                                p,
+                                with: .color(palette.inkPrimary.opacity(major ? 0.26 : 0.12)),
+                                style: StrokeStyle(lineWidth: major ? 0.9 : 0.7)
+                            )
+                        }
+                    }
+                    .frame(height: compact ? 20 : 22)
+
+                    // Recessed track + active warm ochre fill
+                    Capsule(style: .continuous)
+                        .fill(palette.hairline)
+                        .frame(height: 3)
+                        .offset(y: -2)
+
+                    Capsule(style: .continuous)
+                        .fill(palette.amber)
+                        .frame(width: max(3, fillWidth), height: 3)
+                        .offset(y: -2)
+
+                    // Tactile matte knob
+                    Circle()
+                        .fill(palette.surfaceElevated)
+                        .frame(width: thumbDiameter, height: thumbDiameter)
+                        .overlay(
+                            Circle()
+                                .strokeBorder(isDragging ? palette.amber : palette.inkPrimary, lineWidth: 1.5)
+                        )
+                        .shadow(color: Color.black.opacity(palette.isDark ? 0.45 : 0.16), radius: 3, y: 1)
+                        .scaleEffect(isDragging ? 1.12 : 1.0)
+                        .offset(x: thumbX, y: -2)
+                        .animation(.easeOut(duration: 0.10), value: isDragging)
+                }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { drag in
+                            isDragging = true
+                            let raw = (drag.location.x - thumbDiameter * 0.5) / usableWidth
+                            let quantized = (min(1.0, max(0.0, Double(raw))) * 50.0).rounded() / 50.0
+                            if quantized != value {
+                                value = quantized
+                            }
+                        }
+                        .onEnded { _ in
+                            isDragging = false
+                        }
+                )
+            }
+            .frame(height: compact ? 20 : 22)
+
+            if !compact {
+                HStack {
+                    Text(leadingLabel)
+                    Spacer()
+                    Text(trailingLabel)
+                }
+                .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                .tracking(0.9)
+                .foregroundStyle(palette.inkTertiary)
+            }
+        }
+        .padding(.horizontal, compact ? 10 : 12)
+        .padding(.vertical, compact ? 8 : 10)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(palette.surfaceSubtle)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(palette.hairline, lineWidth: 0.75)
+                )
+        )
+    }
+}

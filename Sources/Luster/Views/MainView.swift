@@ -14,6 +14,20 @@ struct MainView: View {
         StudioPalette.resolve(vm.prefs.surfaceMode, systemScheme: systemColorScheme)
     }
 
+    private var translucentCanvasOpacity: Double {
+        let level = min(1.0, max(0.0, vm.prefs.translucencyLevel))
+        return palette.isDark
+            ? max(0.14, 0.96 - 0.80 * level)
+            : max(0.22, 0.96 - 0.72 * level)
+    }
+
+    private var translucentSidebarOpacity: Double {
+        let level = min(1.0, max(0.0, vm.prefs.translucencyLevel))
+        return palette.isDark
+            ? max(0.08, 0.90 - 0.80 * level)
+            : max(0.16, 0.92 - 0.74 * level)
+    }
+
     var body: some View {
         let translucent = vm.prefs.isTranslucentGlass
 
@@ -38,7 +52,7 @@ struct MainView: View {
 
                 ZStack {
                     if translucent {
-                        palette.canvas.opacity(palette.isDark ? 0.72 : 0.78)
+                        palette.canvas.opacity(translucentCanvasOpacity)
                     } else {
                         palette.canvas
                     }
@@ -212,7 +226,7 @@ struct MainView: View {
         return ZStack {
             if translucent {
                 StudioVisualEffectBackdrop(material: .sidebar, isDark: palette.isDark)
-                palette.sidebar.opacity(palette.isDark ? 0.62 : 0.70)
+                palette.sidebar.opacity(translucentSidebarOpacity)
             } else {
                 palette.sidebar
             }
@@ -760,6 +774,16 @@ struct MainView: View {
                             isOn: Bindable(vm.prefs).isTranslucentGlass
                         )
                         .padding(.top, 6)
+
+                        if vm.prefs.isTranslucentGlass {
+                            StudioDraftingSlider(
+                                title: "Translucency Intensity",
+                                value: Bindable(vm.prefs).translucencyLevel,
+                                palette: palette,
+                                defaultValue: 0.40
+                            )
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                        }
 
                         prefToggle(
                             title: "Subtle Studio Motion (Beta)",

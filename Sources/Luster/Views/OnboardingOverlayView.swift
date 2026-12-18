@@ -214,23 +214,37 @@ struct OnboardingOverlayView: View {
                 )
             }
 
-            HStack {
-                VStack(alignment: .leading, spacing: 1.5) {
-                    Text("Translucent Window Surface")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(palette.inkPrimary)
-                    Text("Soft behind-window macOS vibrancy through Blackboard or Paper")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(palette.inkSecondary)
+            VStack(spacing: 10) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        Text("Translucent Window Surface")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(palette.inkPrimary)
+                        Text("Soft behind-window macOS vibrancy through Blackboard or Paper")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(palette.inkSecondary)
+                    }
+                    Spacer()
+                    Toggle("", isOn: Bindable(vm.prefs).isTranslucentGlass)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .tint(palette.sage)
                 }
-                Spacer()
-                Toggle("", isOn: Bindable(vm.prefs).isTranslucentGlass)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .tint(palette.sage)
+
+                if vm.prefs.isTranslucentGlass {
+                    StudioDraftingSlider(
+                        title: "Translucency",
+                        value: Bindable(vm.prefs).translucencyLevel,
+                        palette: palette,
+                        defaultValue: 0.40,
+                        compact: true
+                    )
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
             }
             .padding(.top, 2)
+            .animation(.easeOut(duration: 0.16), value: vm.prefs.isTranslucentGlass)
         }
     }
 

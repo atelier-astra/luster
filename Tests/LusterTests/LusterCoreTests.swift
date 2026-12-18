@@ -64,6 +64,7 @@ struct FormattingAndModelsTests {
         #expect(decoded.themeID == .kyotoSlate)
         #expect(decoded.surfaceMode == .blackboard)
         #expect(decoded.isTranslucentGlass == true)
+        #expect(decoded.translucencyLevel == 0.40)
         #expect(decoded.subtleMotionEnabled == true)
         #expect(decoded.hasCompletedOnboarding == true)
         #expect(decoded.soundEnabled == false)
@@ -114,8 +115,12 @@ struct PreferencesStoreTests {
         #expect(store.hasCompletedOnboarding == false)
         store.subtleMotionEnabled = false
         store.hasCompletedOnboarding = true
+        store.translucencyLevel = 1.4 // clamps cleanly to 1.0
+        #expect(store.translucencyLevel == 1.0)
+        store.translucencyLevel = 0.72
 
         let reloaded = PreferencesStore(prefsURL: prefsFile, persistenceEnabled: true)
+        #expect(reloaded.translucencyLevel == 0.72)
         #expect(reloaded.totalReclaimedAllTime == 10_000_000)
         #expect(reloaded.totalTrashedAllTime == 10_000_000)
         #expect(reloaded.excludedPaths.contains("/Users/test/Library/Caches/KeepMe"))

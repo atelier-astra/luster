@@ -14,6 +14,16 @@ public final class PreferencesStore {
     public var isTranslucentGlass: Bool = true {
         didSet { persist() }
     }
+    public var translucencyLevel: Double = 0.40 {
+        didSet {
+            let clamped = min(1.0, max(0.0, translucencyLevel))
+            if clamped != translucencyLevel {
+                translucencyLevel = clamped
+                return
+            }
+            persist()
+        }
+    }
     public var subtleMotionEnabled: Bool = true {
         didSet { persist() }
     }
@@ -180,6 +190,7 @@ public final class PreferencesStore {
         surfaceMode = prefs.surfaceMode
         themeID = prefs.themeID
         isTranslucentGlass = prefs.isTranslucentGlass
+        translucencyLevel = min(1.0, max(0.0, prefs.translucencyLevel))
         subtleMotionEnabled = prefs.subtleMotionEnabled
         hasCompletedOnboarding = prefs.hasCompletedOnboarding
         soundEnabled = prefs.soundEnabled
@@ -201,6 +212,7 @@ public final class PreferencesStore {
         prefs.surfaceMode = surfaceMode
         prefs.themeID = themeID
         prefs.isTranslucentGlass = isTranslucentGlass
+        prefs.translucencyLevel = translucencyLevel
         prefs.subtleMotionEnabled = subtleMotionEnabled
         prefs.hasCompletedOnboarding = hasCompletedOnboarding
         prefs.soundEnabled = soundEnabled
