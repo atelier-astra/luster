@@ -102,6 +102,13 @@ struct CommandPaletteView: View {
         }
 
         cmds.append(
+            PaletteCommand(id: "pref-sidebar", title: vm.isSidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar", subtitle: "Switch between full rail and compact icon bar", icon: "sidebar.left", category: "Studio", shortcut: "⌘\\") {
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                    vm.isSidebarCollapsed.toggle()
+                }
+            }
+        )
+        cmds.append(
             PaletteCommand(id: "pref-open", title: "Open Preferences", subtitle: "Studio surface, Menu Bar readout, project roots & exclusions", icon: "slider.horizontal.3", category: "Studio", shortcut: "⌘,") {
                 vm.isShowingSettings = true
             }

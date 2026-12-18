@@ -8,6 +8,7 @@ struct MainView: View {
     @Environment(\.colorScheme) private var systemColorScheme
     @State private var isDropTargeted = false
     @State private var showFDAPopover = false
+    @State private var isHoveringSidebarToggle = false
 
     private var palette: StudioPalette {
         StudioPalette.resolve(vm.prefs.surfaceMode, systemScheme: systemColorScheme)
@@ -21,7 +22,8 @@ struct MainView: View {
             // 1. Unified Paper / Matte Blackboard Split Studio Shell
             HStack(spacing: 0) {
                 sidebarRail
-                    .frame(width: 204)
+                    .frame(width: vm.isSidebarCollapsed ? 74 : 204)
+                    .clipped()
 
                 Rectangle()
                     .fill(palette.hairline)
@@ -54,6 +56,7 @@ struct MainView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .ignoresSafeArea(.container, edges: .top)
+            .animation(.spring(response: 0.26, dampingFraction: 0.86), value: vm.isSidebarCollapsed)
 
             // 2. Tactile Paper & Blackboard Command Palette (⌘K)
             if vm.isShowingCommandPalette {
@@ -164,26 +167,53 @@ struct MainView: View {
     // MARK: - Unified Paper / Matte Blackboard Left Sidebar
 
     private var sidebarRail: some View {
-        ZStack {
+        let collapsed = vm.isSidebarCollapsed
+
+        return ZStack {
             palette.sidebar
             StudioGrainOverlay(isDark: palette.isDark)
 
             VStack(alignment: .leading, spacing: 0) {
-                // Brand Mark (sits calmly below macOS traffic lights)
-                HStack(spacing: 9) {
-                    StudioLusterMark(size: 19, color: palette.inkPrimary)
-                    Text("Luster")
-                        .font(.system(size: 18, design: .serif))
-                        .foregroundStyle(palette.inkPrimary)
+                // Brand Mark + Collapse / Expand Sidebar Toggle (sits calmly below macOS traffic lights)
+                HStack(spacing: collapsed ? 0 : 9) {
+                    StudioLusterMark(size: collapsed ? 17 : 19, color: palette.inkPrimary)
+
+                    if !collapsed {
+                        Text("Luster")
+                            .font(.system(size: 18, design: .serif))
+                            .foregroundStyle(palette.inkPrimary)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    Button {
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                            vm.isSidebarCollapsed.toggle()
+                        }
+                    } label: {
+                        Image(systemName: "sidebar.left")
+                            .font(.system(size: 12.5, weight: .regular))
+                            .foregroundStyle(isHoveringSidebarToggle ? palette.inkPrimary : palette.inkTertiary)
+                            .frame(width: 24, height: 24)
+                            .background(
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .fill(isHoveringSidebarToggle ? palette.surfaceHover : Color.clear)
+                            )
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(StudioTactileButtonStyle())
+                    .onHover { isHoveringSidebarToggle = $0 }
+                    .help(collapsed ? "Expand Sidebar (⌘\\)" : "Collapse Sidebar (⌘\\)")
                 }
                 .padding(.top, 44)
-                .padding(.horizontal, 18)
+                .padding(.horizontal, collapsed ? 13 : 16)
                 .padding(.bottom, 22)
 
                 // Primary 5 Studio Modules
                 VStack(spacing: 2) {
                     ForEach(LusterTab.allCases) { tab in
-                        sidebarNavRow(tab)
+                        sidebarNavRow(tab, collapsed: collapsed)
                     }
                 }
 
@@ -197,19 +227,24 @@ struct MainView: View {
                         } label: {
                             HStack(spacing: 9) {
                                 Image(systemName: "lock.shield")
-                                    .font(.system(size: 12, weight: .medium))
+                                    .font(.system(size: collapsed ? 13 : 12, weight: .medium))
                                     .foregroundStyle(palette.amber)
-                                    .frame(width: 16)
-                                Text("Full Disk Access")
-                                    .font(.system(size: 11.5, weight: .medium))
-                                    .foregroundStyle(palette.amber)
-                                Spacer()
+                                    .frame(width: collapsed ? nil : 16)
+                                    .frame(maxWidth: collapsed ? .infinity : nil)
+                                if !collapsed {
+                                    Text("Full Disk Access")
+                                        .font(.system(size: 11.5, weight: .medium))
+                                        .foregroundStyle(palette.amber)
+                                        .lineLimit(1)
+                                    Spacer()
+                                }
                             }
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 6)
+                            .padding(.horizontal, collapsed ? 10 : 18)
+                            .padding(.vertical, 6.5)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .help("Unlock Full Disk Access")
                         .popover(isPresented: $showFDAPopover, arrowEdge: .trailing) {
                             fdaPopoverContent
                         }
@@ -221,23 +256,28 @@ struct MainView: View {
                         } label: {
                             HStack(spacing: 9) {
                                 Image(systemName: "trash")
-                                    .font(.system(size: 12, weight: .regular))
+                                    .font(.system(size: collapsed ? 13 : 12, weight: .regular))
                                     .foregroundStyle(palette.terracotta)
-                                    .frame(width: 16)
-                                Text("Empty Trash")
-                                    .font(.system(size: 11.5, weight: .medium))
-                                    .foregroundStyle(palette.inkSecondary)
-                                Spacer()
-                                Text(ByteFormat.string(vm.cleanup.trashBytes))
-                                    .font(.system(size: 10.5, design: .monospaced))
-                                    .foregroundStyle(palette.terracotta)
+                                    .frame(width: collapsed ? nil : 16)
+                                    .frame(maxWidth: collapsed ? .infinity : nil)
+                                if !collapsed {
+                                    Text("Empty Trash")
+                                        .font(.system(size: 11.5, weight: .medium))
+                                        .foregroundStyle(palette.inkSecondary)
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Text(ByteFormat.string(vm.cleanup.trashBytes))
+                                        .font(.system(size: 10.5, design: .monospaced))
+                                        .foregroundStyle(palette.terracotta)
+                                }
                             }
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 6)
+                            .padding(.horizontal, collapsed ? 10 : 18)
+                            .padding(.vertical, 6.5)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(vm.cleanup.isEmptyingTrash)
+                        .help("Empty Trash (\(ByteFormat.string(vm.cleanup.trashBytes)))")
                     }
 
                     Button {
@@ -245,22 +285,27 @@ struct MainView: View {
                     } label: {
                         HStack(spacing: 9) {
                             Image(systemName: "magnifyingglass")
-                                .font(.system(size: 12, weight: .regular))
+                                .font(.system(size: collapsed ? 13 : 12, weight: .regular))
                                 .foregroundStyle(palette.inkTertiary)
-                                .frame(width: 16)
-                            Text("Commands")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(palette.inkSecondary)
-                            Spacer()
-                            Text("⌘K")
-                                .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(palette.inkTertiary)
+                                .frame(width: collapsed ? nil : 16)
+                                .frame(maxWidth: collapsed ? .infinity : nil)
+                            if !collapsed {
+                                Text("Commands")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(palette.inkSecondary)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text("⌘K")
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundStyle(palette.inkTertiary)
+                            }
                         }
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 6)
+                        .padding(.horizontal, collapsed ? 10 : 18)
+                        .padding(.vertical, 6.5)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .help("Command Palette (⌘K)")
 
                     Button {
                         withAnimation(.easeOut(duration: 0.16)) {
@@ -273,32 +318,37 @@ struct MainView: View {
                                 .frame(width: 2.5, height: 18)
                             HStack(spacing: 9) {
                                 Image(systemName: "slider.horizontal.3")
-                                    .font(.system(size: 12, weight: .regular))
+                                    .font(.system(size: collapsed ? 13 : 12, weight: .regular))
                                     .foregroundStyle(vm.isShowingSettings ? palette.inkPrimary : palette.inkTertiary)
-                                    .frame(width: 16)
-                                Text("Preferences")
-                                    .font(.system(size: 11.5, weight: vm.isShowingSettings ? .semibold : .regular))
-                                    .foregroundStyle(vm.isShowingSettings ? palette.inkPrimary : palette.inkSecondary)
-                                Spacer()
-                                Text("⌘,")
-                                    .font(.system(size: 10, design: .monospaced))
-                                    .foregroundStyle(palette.inkTertiary)
+                                    .frame(width: collapsed ? nil : 16)
+                                    .frame(maxWidth: collapsed ? .infinity : nil)
+                                if !collapsed {
+                                    Text("Preferences")
+                                        .font(.system(size: 11.5, weight: vm.isShowingSettings ? .semibold : .regular))
+                                        .foregroundStyle(vm.isShowingSettings ? palette.inkPrimary : palette.inkSecondary)
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Text("⌘,")
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .foregroundStyle(palette.inkTertiary)
+                                }
                             }
-                            .padding(.leading, 15.5)
-                            .padding(.trailing, 18)
-                            .padding(.vertical, 6)
+                            .padding(.leading, collapsed ? 7.5 : 15.5)
+                            .padding(.trailing, collapsed ? 10 : 18)
+                            .padding(.vertical, 6.5)
                         }
                         .background(vm.isShowingSettings ? palette.surfaceSubtle : Color.clear)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .help("Preferences (⌘,)")
                 }
                 .padding(.bottom, 12)
 
                 Rectangle()
                     .fill(palette.hairline)
                     .frame(height: 1)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, collapsed ? 12 : 16)
 
                 // Bottom Disk Scale + 1-Click Paper / Blackboard Surface Switcher
                 VStack(alignment: .leading, spacing: 10) {
@@ -314,44 +364,72 @@ struct MainView: View {
                         }
                         .frame(height: 3.5)
 
-                        Text("\(ByteFormat.compactGB(vm.telemetry.storage.availableBytes)) free of \(ByteFormat.compactGB(vm.telemetry.storage.totalBytes))")
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundStyle(palette.inkSecondary)
-                            .lineLimit(1)
-                    }
-
-                    HStack(spacing: 6) {
-                        Button {
-                            vm.prefs.toggleSurfaceMode()
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: palette.isDark ? "doc.plaintext" : "moon.fill")
-                                    .font(.system(size: 10.5))
-                                Text(palette.isDark ? "Paper" : "Blackboard")
-                                    .font(.system(size: 10.5, weight: .medium))
-                            }
-                            .foregroundStyle(palette.inkSecondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 5)
-                            .background(
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .fill(palette.surfaceSubtle)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                            .strokeBorder(palette.hairline, lineWidth: 0.8)
-                                    )
-                            )
+                        if !collapsed {
+                            Text("\(ByteFormat.compactGB(vm.telemetry.storage.availableBytes)) free of \(ByteFormat.compactGB(vm.telemetry.storage.totalBytes))")
+                                .font(.system(size: 10, design: .monospaced))
+                                .foregroundStyle(palette.inkSecondary)
+                                .lineLimit(1)
                         }
-                        .buttonStyle(StudioTactileButtonStyle())
-                        .help("Switch between Matte Blackboard and Archival Drafting Paper (⌥⌘T)")
+                    }
+                    .help("\(ByteFormat.compactGB(vm.telemetry.storage.availableBytes)) free of \(ByteFormat.compactGB(vm.telemetry.storage.totalBytes))")
 
-                        Button {
-                            vm.prefs.soundEnabled.toggle()
-                        } label: {
-                            Image(systemName: vm.prefs.soundEnabled ? "speaker.wave.2" : "speaker.slash")
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(vm.prefs.soundEnabled ? palette.inkSecondary : palette.inkTertiary)
-                                .frame(width: 28, height: 24)
+                    if collapsed {
+                        VStack(spacing: 6) {
+                            Button {
+                                vm.prefs.toggleSurfaceMode()
+                            } label: {
+                                Image(systemName: palette.isDark ? "doc.plaintext" : "moon.fill")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(palette.inkSecondary)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 26)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                            .fill(palette.surfaceSubtle)
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                                    .strokeBorder(palette.hairline, lineWidth: 0.8)
+                                            )
+                                    )
+                            }
+                            .buttonStyle(StudioTactileButtonStyle())
+                            .help(palette.isDark ? "Switch to Archival Paper (⌥⌘T)" : "Switch to Matte Blackboard (⌥⌘T)")
+
+                            Button {
+                                vm.prefs.soundEnabled.toggle()
+                            } label: {
+                                Image(systemName: vm.prefs.soundEnabled ? "speaker.wave.2" : "speaker.slash")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(vm.prefs.soundEnabled ? palette.inkSecondary : palette.inkTertiary)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 24)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                            .fill(palette.surfaceSubtle)
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                                    .strokeBorder(palette.hairline, lineWidth: 0.8)
+                                            )
+                                    )
+                            }
+                            .buttonStyle(StudioTactileButtonStyle())
+                            .help("Toggle Completion Chimes (⌥⌘M)")
+                        }
+                    } else {
+                        HStack(spacing: 6) {
+                            Button {
+                                vm.prefs.toggleSurfaceMode()
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: palette.isDark ? "doc.plaintext" : "moon.fill")
+                                        .font(.system(size: 10.5))
+                                    Text(palette.isDark ? "Paper" : "Blackboard")
+                                        .font(.system(size: 10.5, weight: .medium))
+                                        .lineLimit(1)
+                                }
+                                .foregroundStyle(palette.inkSecondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 5)
                                 .background(
                                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                                         .fill(palette.surfaceSubtle)
@@ -360,18 +438,39 @@ struct MainView: View {
                                                 .strokeBorder(palette.hairline, lineWidth: 0.8)
                                         )
                                 )
+                            }
+                            .buttonStyle(StudioTactileButtonStyle())
+                            .help("Switch between Matte Blackboard and Archival Drafting Paper (⌥⌘T)")
+
+                            Button {
+                                vm.prefs.soundEnabled.toggle()
+                            } label: {
+                                Image(systemName: vm.prefs.soundEnabled ? "speaker.wave.2" : "speaker.slash")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(vm.prefs.soundEnabled ? palette.inkSecondary : palette.inkTertiary)
+                                    .frame(width: 28, height: 24)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                            .fill(palette.surfaceSubtle)
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                                    .strokeBorder(palette.hairline, lineWidth: 0.8)
+                                            )
+                                    )
+                            }
+                            .buttonStyle(StudioTactileButtonStyle())
+                            .help("Toggle Completion Chimes (⌥⌘M)")
                         }
-                        .buttonStyle(StudioTactileButtonStyle())
-                        .help("Toggle Completion Chimes (⌥⌘M)")
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, collapsed ? 12 : 16)
                 .padding(.vertical, 14)
             }
         }
+        .animation(.spring(response: 0.26, dampingFraction: 0.86), value: collapsed)
     }
 
-    private func sidebarNavRow(_ tab: LusterTab) -> some View {
+    private func sidebarNavRow(_ tab: LusterTab, collapsed: Bool) -> some View {
         let active = !vm.isShowingSettings && vm.selectedTab == tab
         let badge = sidebarBadge(for: tab)
 
@@ -386,31 +485,41 @@ struct MainView: View {
                     .fill(active ? palette.inkPrimary : Color.clear)
                     .frame(width: 2.5, height: 20)
 
-                HStack(spacing: 10) {
+                if collapsed {
                     Image(systemName: tab.icon)
-                        .font(.system(size: 12.5, weight: active ? .medium : .regular))
+                        .font(.system(size: 14, weight: active ? .medium : .regular))
                         .foregroundStyle(active ? palette.inkPrimary : palette.inkSecondary)
-                        .frame(width: 16)
-                    Text(tab.title)
-                        .font(.system(size: 12.5, weight: active ? .semibold : .regular))
-                        .foregroundStyle(active ? palette.inkPrimary : palette.inkSecondary)
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    if let badge {
-                        Text(badge)
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundStyle(active ? palette.inkSecondary : palette.inkTertiary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.trailing, 2.5)
+                        .padding(.vertical, 8.5)
+                } else {
+                    HStack(spacing: 10) {
+                        Image(systemName: tab.icon)
+                            .font(.system(size: 12.5, weight: active ? .medium : .regular))
+                            .foregroundStyle(active ? palette.inkPrimary : palette.inkSecondary)
+                            .frame(width: 16)
+                        Text(tab.title)
+                            .font(.system(size: 12.5, weight: active ? .semibold : .regular))
+                            .foregroundStyle(active ? palette.inkPrimary : palette.inkSecondary)
                             .lineLimit(1)
+                        Spacer(minLength: 4)
+                        if let badge {
+                            Text(badge)
+                                .font(.system(size: 10, design: .monospaced))
+                                .foregroundStyle(active ? palette.inkSecondary : palette.inkTertiary)
+                                .lineLimit(1)
+                        }
                     }
+                    .padding(.leading, 15.5)
+                    .padding(.trailing, 16)
+                    .padding(.vertical, 8)
                 }
-                .padding(.leading, 15.5)
-                .padding(.trailing, 16)
-                .padding(.vertical, 8)
             }
             .background(active ? palette.surfaceSubtle : Color.clear)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(badge != nil ? "\(tab.title) · \(badge!)" : tab.title)
     }
 
     private func sidebarBadge(for tab: LusterTab) -> String? {

@@ -133,6 +133,13 @@ struct LusterApp: App {
                 }
                 .keyboardShortcut("t", modifiers: [.command, .option])
 
+                Button(vm.isSidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar") {
+                    withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                        vm.isSidebarCollapsed.toggle()
+                    }
+                }
+                .keyboardShortcut("\\", modifiers: .command)
+
                 Toggle("Completion Chimes", isOn: Bindable(vm.prefs).soundEnabled)
                     .keyboardShortcut("m", modifiers: [.command, .option])
 

@@ -30,6 +30,13 @@ public final class LusterViewModel {
     public var bannerUndoBatch: UndoBatch?
     public var showEmptyTrashConfirmation: Bool = false
     public var isShowingCommandPalette: Bool = false
+    public var isSidebarCollapsed: Bool = false {
+        didSet {
+            if !CommandLine.arguments.contains("--export-screenshots") {
+                UserDefaults.standard.set(isSidebarCollapsed, forKey: "luster.sidebarCollapsed")
+            }
+        }
+    }
     public var focusAppSearchTrigger: Int = 0
 
     private let audio = LusterAudioEngine()
@@ -62,6 +69,7 @@ public final class LusterViewModel {
         }
 
         if !CommandLine.arguments.contains("--export-screenshots") {
+            self.isSidebarCollapsed = UserDefaults.standard.bool(forKey: "luster.sidebarCollapsed")
             telemetry.startPolling()
             Task { @MainActor [weak self] in
                 await self?.runSmartCareScan()
