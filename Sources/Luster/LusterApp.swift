@@ -49,7 +49,9 @@ struct LusterApp: App {
                         Task { await vm.handleDroppedURLs(urls) }
                     }
                     vm.setMainWindowVisible(true)
-                    _ = ScreenshotExporter.runIfRequested(vm: vm)
+                    if !ScreenshotExporter.runIfRequested(vm: vm) {
+                        _ = PromoRecorder.runIfRequested(vm: vm)
+                    }
                 }
                 .onDisappear {
                     vm.setMainWindowVisible(false)

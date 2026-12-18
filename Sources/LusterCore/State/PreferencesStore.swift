@@ -78,10 +78,12 @@ public final class PreferencesStore {
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             self.prefsURL = folder.appendingPathComponent("preferences.json")
         }
-        self.persistenceEnabled = persistenceEnabled && !CommandLine.arguments.contains("--export-screenshots")
+        let isAutomatedCapture = CommandLine.arguments.contains("--export-screenshots")
+            || CommandLine.arguments.contains("--record-promo")
+        self.persistenceEnabled = persistenceEnabled && !isAutomatedCapture
 
         load()
-        if CommandLine.arguments.contains("--export-screenshots") {
+        if isAutomatedCapture {
             isLoading = true
             hasCompletedOnboarding = true
             isLoading = false
