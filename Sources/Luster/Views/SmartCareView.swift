@@ -286,9 +286,11 @@ struct JunkCleanupStudioView: View {
                             StudioOrbIndicator(
                                 kind: isCleaning ? .cleaning : .scanning,
                                 palette: palette,
-                                size: 22,
+                                size: 24,
                                 enabled: vm.prefs.subtleMotionEnabled
                             )
+                            .padding(.leading, 2)
+                            .offset(y: 1)
                         }
                     }
 
@@ -304,9 +306,9 @@ struct JunkCleanupStudioView: View {
                     Button {
                         confirmCleanAlert = true
                     } label: {
-                        HStack(spacing: 6) {
+                        HStack(spacing: 7) {
                             if isCleaning {
-                                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 13, enabled: vm.prefs.subtleMotionEnabled)
+                                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 15, enabled: vm.prefs.subtleMotionEnabled)
                             }
                             Text(isCleaning ? "Cleaning…" : (selectedCount > 0 ? "Clean \(ByteFormat.string(selectedBytes))" : "Clean Selected"))
                                 .font(.system(size: 12, weight: .semibold))
@@ -344,9 +346,9 @@ struct JunkCleanupStudioView: View {
                             }
                         }
                     } label: {
-                        HStack(spacing: 6) {
+                        HStack(spacing: 7) {
                             if isScanning {
-                                StudioOrbIndicator(kind: .scanning, palette: palette, size: 13, enabled: vm.prefs.subtleMotionEnabled)
+                                StudioOrbIndicator(kind: .scanning, palette: palette, size: 15, enabled: vm.prefs.subtleMotionEnabled)
                             }
                             Text(isScanning ? "Scanning…" : "Rescan")
                                 .font(.system(size: 12, weight: .medium))
@@ -591,7 +593,7 @@ struct JunkCleanupStudioView: View {
                 .disabled(group.items.isEmpty)
 
                 Button {
-                    withAnimation(.easeOut(duration: 0.16)) {
+                    withAnimation(vm.prefs.subtleMotionEnabled ? .spring(response: 0.28, dampingFraction: 0.88) : .easeOut(duration: 0.14)) {
                         vm.cleanup.toggleCategoryExpanded(group.kind, inDev: isDevMode)
                     }
                 } label: {
@@ -620,9 +622,10 @@ struct JunkCleanupStudioView: View {
                             .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                             .foregroundStyle(palette.inkPrimary)
 
-                        Image(systemName: group.isExpanded ? "chevron.up" : "chevron.down")
+                        Image(systemName: "chevron.down")
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(palette.inkTertiary)
+                            .rotationEffect(.degrees(group.isExpanded ? 180 : 0))
                             .frame(width: 18)
                     }
                     .contentShape(Rectangle())
@@ -633,9 +636,12 @@ struct JunkCleanupStudioView: View {
             .studioLedgerRow(palette: palette)
 
             if group.isExpanded && !group.items.isEmpty {
-                ForEach(group.items) { item in
-                    cleanableItemRow(item, category: group.kind)
+                VStack(spacing: 0) {
+                    ForEach(group.items) { item in
+                        cleanableItemRow(item, category: group.kind)
+                    }
                 }
+                .transition(.opacity.combined(with: .offset(y: -4)))
             }
 
             Rectangle().fill(palette.hairline).frame(height: 0.85)

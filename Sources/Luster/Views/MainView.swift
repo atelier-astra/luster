@@ -769,38 +769,32 @@ struct MainView: View {
                         .padding(.top, 4)
 
                         // Live Beta Motion Preview Strip (visible only inside Preferences)
-                        HStack(spacing: 14) {
-                            motionPreviewChip(title: "Scan", kind: .scanning)
-                            Rectangle().fill(palette.hairline).frame(width: 0.8, height: 18)
-                            motionPreviewChip(title: "Clean", kind: .cleaning)
-                            Rectangle().fill(palette.hairline).frame(width: 0.8, height: 18)
-                            motionPreviewChip(title: "Work", kind: .working)
-                            Spacer()
-                            Text(vm.prefs.subtleMotionEnabled ? "ACTIVE" : "PAUSED")
-                                .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
-                                .tracking(0.9)
-                                .foregroundStyle(vm.prefs.subtleMotionEnabled ? palette.amber : palette.inkTertiary)
+                        HStack(spacing: 0) {
+                            motionPreviewChip(title: "Scan", detail: "Lighthouse", kind: .scanning)
+                            Rectangle().fill(palette.hairline).frame(width: 0.75)
+                            motionPreviewChip(title: "Clean", detail: "Squeeze", kind: .cleaning)
+                            Rectangle().fill(palette.hairline).frame(width: 0.75)
+                            motionPreviewChip(title: "Work", detail: "Gyro", kind: .working)
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
+                        .fixedSize(horizontal: false, vertical: true)
                         .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
                                 .fill(palette.surfaceSubtle)
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
                                         .strokeBorder(palette.hairline, lineWidth: 0.8)
                                 )
                         )
                         .studioBorderBeam(
                             active: true,
                             enabled: vm.prefs.subtleMotionEnabled,
-                            cornerRadius: 6,
-                            tint: palette.amber.opacity(0.85),
+                            cornerRadius: 7,
+                            tint: palette.amber.opacity(0.82),
                             secondaryTint: palette.sage,
                             lineWidth: 1.15,
-                            duration: 3.4
+                            duration: 3.8
                         )
-                        .padding(.top, 2)
+                        .padding(.top, 4)
                     }
 
                     Rectangle().fill(palette.hairline).frame(height: 1)
@@ -1089,18 +1083,26 @@ struct MainView: View {
         .padding(.vertical, 7)
     }
 
-    private func motionPreviewChip(title: String, kind: StudioOrbKind) -> some View {
-        HStack(spacing: 7) {
+    private func motionPreviewChip(title: String, detail: String, kind: StudioOrbKind) -> some View {
+        HStack(spacing: 10) {
             StudioOrbIndicator(
                 kind: kind,
                 palette: palette,
-                size: 16,
+                size: 24,
                 enabled: vm.prefs.subtleMotionEnabled
             )
-            Text(title)
-                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                .foregroundStyle(palette.inkSecondary)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(palette.inkPrimary)
+                Text(detail)
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundStyle(palette.inkTertiary)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .center)
+        .padding(.vertical, 10)
+        .padding(.horizontal, 10)
     }
 
     private func prefToggle(title: String, subtitle: String, isOn: Binding<Bool>) -> some View {

@@ -47,106 +47,101 @@ struct StudioOrbIndicator: View {
             let s = min(sz.width, sz.height)
             let cx = sz.width * 0.5
             let cy = sz.height * 0.5
-            let isCompact = s <= 20
 
             switch kind {
             case .scanning:
-                drawLighthouse(ctx: &ctx, cx: cx, cy: cy, s: s, t: t, compact: isCompact)
+                drawLighthouse(ctx: &ctx, cx: cx, cy: cy, s: s, t: t)
             case .cleaning:
-                drawSqueeze(ctx: &ctx, cx: cx, cy: cy, s: s, t: t, compact: isCompact)
+                drawSqueeze(ctx: &ctx, cx: cx, cy: cy, s: s, t: t)
             case .working:
-                drawGyro(ctx: &ctx, cx: cx, cy: cy, s: s, t: t, compact: isCompact)
+                drawGyro(ctx: &ctx, cx: cx, cy: cy, s: s, t: t)
             }
         }
     }
 
-    /// Lighthouse sweep: 3D-tilted dotted ring with warm-ochre lead pulse and chalk/ink tail.
-    private func drawLighthouse(ctx: inout GraphicsContext, cx: CGFloat, cy: CGFloat, s: CGFloat, t: Double, compact: Bool) {
-        let count = compact ? 8 : 12
-        let rx = s * 0.38
-        let ry = s * 0.32 // subtle 3D isometric tilt
-        let baseDot = compact ? max(1.35, s * 0.115) : max(1.8, s * 0.072)
-        let beamAngle = (t * 2.4).truncatingRemainder(dividingBy: Double.pi * 2.0)
+    /// Lighthouse sweep: clean spaced orbital dot-ring with warm-ochre lead pulse and chalk/ink tail.
+    private func drawLighthouse(ctx: inout GraphicsContext, cx: CGFloat, cy: CGFloat, s: CGFloat, t: Double) {
+        let count: Int = s <= 17 ? 6 : (s <= 26 ? 8 : 12)
+        let baseDot: CGFloat = s <= 17 ? max(0.95, s * 0.068) : (s <= 26 ? max(1.15, s * 0.056) : max(1.45, s * 0.048))
+        let maxDot = baseDot * 1.28
+        let margin = max(1.5, s * 0.09)
+        let rx = max(2.0, (s * 0.5) - maxDot - margin)
+        let ry = rx * 0.88 // gentle architectural tilt without squashing
+        let beamAngle = (t * 2.3).truncatingRemainder(dividingBy: Double.pi * 2.0)
 
         for i in 0..<count {
             let theta = (Double(i) / Double(count)) * Double.pi * 2.0
-            let depth = 0.5 + 0.5 * sin(theta) // 0 back, 1 front
+            let depth = 0.5 + 0.5 * sin(theta)
             let x = cx + CGFloat(cos(theta)) * rx
             let y = cy + CGFloat(sin(theta)) * ry
 
-            // Angular distance behind the moving lighthouse sweep
             var delta = beamAngle - theta
             while delta < 0 { delta += Double.pi * 2.0 }
             while delta >= Double.pi * 2.0 { delta -= Double.pi * 2.0 }
 
-            let intensity: Double
-            if delta < 1.9 {
-                intensity = pow(1.0 - (delta / 1.9), 1.65)
-            } else {
-                intensity = 0.0
-            }
-
-            let radius = baseDot * CGFloat(0.76 + 0.24 * depth + 0.34 * intensity)
-            let alpha = 0.20 + 0.18 * depth + 0.62 * intensity
-            let dotColor = intensity > 0.52 ? palette.amber.opacity(alpha) : palette.inkPrimary.opacity(alpha)
+            let intensity: Double = delta < 2.1 ? pow(1.0 - (delta / 2.1), 1.65) : 0.0
+            let radius = baseDot * CGFloat(0.78 + 0.18 * depth + 0.30 * intensity)
+            let alpha = 0.22 + 0.16 * depth + 0.62 * intensity
+            let dotColor = intensity > 0.58 ? palette.amber.opacity(alpha) : palette.inkPrimary.opacity(alpha)
 
             let rect = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
             ctx.fill(Path(ellipseIn: rect), with: .color(dotColor))
         }
 
-        // Quiet center anchor register dot on larger display sizes
-        if !compact {
-            let cR = max(1.4, s * 0.048)
+        if s >= 28 {
+            let cR = max(1.1, s * 0.036)
             ctx.fill(
                 Path(ellipseIn: CGRect(x: cx - cR, y: cy - cR, width: cR * 2, height: cR * 2)),
-                with: .color(palette.inkTertiary.opacity(0.45))
+                with: .color(palette.inkTertiary.opacity(0.38))
             )
         }
     }
 
-    /// Squeeze / Fuse: dots breathe smoothly inward toward a warm ochre gleam as bytes are cleared.
-    private func drawSqueeze(ctx: inout GraphicsContext, cx: CGFloat, cy: CGFloat, s: CGFloat, t: Double, compact: Bool) {
-        let count = compact ? 6 : 8
-        let maxR = s * 0.39
-        let minR = s * 0.14
-        let baseDot = compact ? max(1.3, s * 0.115) : max(1.75, s * 0.072)
+    /// Squeeze / Fuse: evenly spaced micro-dots breathe cleanly inward toward a warm ochre center spark.
+    private func drawSqueeze(ctx: inout GraphicsContext, cx: CGFloat, cy: CGFloat, s: CGFloat, t: Double) {
+        let count: Int = s <= 17 ? 6 : 8
+        let baseDot: CGFloat = s <= 17 ? max(0.95, s * 0.068) : (s <= 26 ? max(1.15, s * 0.056) : max(1.45, s * 0.048))
+        let maxDot = baseDot * 1.18
+        let margin = max(1.5, s * 0.09)
+        let maxR = max(2.0, (s * 0.5) - maxDot - margin)
+        let minR = maxR * 0.46 // keep crisp negative space around center spark (never clumps)
 
-        // Smooth inhale/exhale wave
-        let cycle = 0.5 - 0.5 * cos(t * 2.7) // 0 = expanded, 1 = converged
-        let spin = t * 0.85
+        let cycle = 0.5 - 0.5 * cos(t * 2.5)
+        let spin = t * 0.72
 
         for i in 0..<count {
-            let phaseOffset = (i % 2 == 0) ? 0.0 : 0.22
-            let localCycle = 0.5 - 0.5 * cos((t * 2.7) - phaseOffset * Double.pi)
+            let phaseOffset = (i % 2 == 0) ? 0.0 : 0.20
+            let localCycle = 0.5 - 0.5 * cos((t * 2.5) - phaseOffset * Double.pi)
             let theta = (Double(i) / Double(count)) * Double.pi * 2.0 + spin
             let r = maxR - (maxR - minR) * CGFloat(localCycle)
             let x = cx + CGFloat(cos(theta)) * r
             let y = cy + CGFloat(sin(theta)) * r
 
-            let dotR = baseDot * CGFloat(0.78 + 0.36 * localCycle)
-            let alpha = 0.34 + 0.58 * localCycle
+            let dotR = baseDot * CGFloat(0.84 + 0.28 * localCycle)
+            let alpha = 0.34 + 0.56 * localCycle
             let color = (i % 2 == 0) ? palette.inkPrimary.opacity(alpha) : palette.sage.opacity(alpha)
             ctx.fill(Path(ellipseIn: CGRect(x: x - dotR, y: y - dotR, width: dotR * 2, height: dotR * 2)), with: .color(color))
         }
 
-        // Center ochre spark swells gently at peak convergence
-        let coreR = baseDot * CGFloat(0.75 + 0.55 * cycle)
+        let coreR = baseDot * CGFloat(0.72 + 0.42 * cycle)
         ctx.fill(
             Path(ellipseIn: CGRect(x: cx - coreR, y: cy - coreR, width: coreR * 2, height: coreR * 2)),
-            with: .color(palette.amber.opacity(0.48 + 0.50 * cycle))
+            with: .color(palette.amber.opacity(0.50 + 0.48 * cycle))
         )
     }
 
-    /// Gyro: two crisp counter-rotating tilted dot orbits for active CLI/toolchain tasks.
-    private func drawGyro(ctx: inout GraphicsContext, cx: CGFloat, cy: CGFloat, s: CGFloat, t: Double, compact: Bool) {
-        let dotsPerRing = compact ? 4 : 6
-        let rMajor = s * 0.39
-        let rMinor = s * 0.19
-        let baseDot = compact ? max(1.25, s * 0.105) : max(1.65, s * 0.068)
+    /// Gyro: two crisp counter-rotating tilted dot orbits with clear negative space.
+    private func drawGyro(ctx: inout GraphicsContext, cx: CGFloat, cy: CGFloat, s: CGFloat, t: Double) {
+        let dotsPerRing: Int = s <= 17 ? 3 : (s <= 26 ? 4 : 6)
+        let baseDot: CGFloat = s <= 17 ? max(0.90, s * 0.064) : (s <= 26 ? max(1.10, s * 0.052) : max(1.35, s * 0.044))
+        let maxDot = baseDot * 1.15
+        let margin = max(1.5, s * 0.09)
+        let rMajor = max(2.0, (s * 0.5) - maxDot - margin)
+        let rMinor = rMajor * 0.54
 
         let tilts: [(Double, Double, Bool)] = [
-            (0.48, t * 2.3, true),
-            (-0.48, -t * 1.95 + 0.8, false)
+            (0.52, t * 2.15, true),
+            (-0.52, -t * 1.85 + 0.8, false)
         ]
 
         for (tilt, phase, isPrimary) in tilts {
@@ -163,11 +158,11 @@ struct StudioOrbIndicator: View {
                 let x = cx + CGFloat(rx)
                 let y = cy + CGFloat(ry)
 
-                let dotR = baseDot * CGFloat(0.72 + 0.35 * depth)
-                let alpha = 0.28 + 0.66 * depth
+                let dotR = baseDot * CGFloat(0.76 + 0.30 * depth)
+                let alpha = 0.28 + 0.64 * depth
                 let color = (isPrimary && i == 0)
                     ? palette.amber.opacity(0.95)
-                    : palette.inkPrimary.opacity(alpha * (isPrimary ? 0.95 : 0.62))
+                    : palette.inkPrimary.opacity(alpha * (isPrimary ? 0.92 : 0.58))
                 ctx.fill(Path(ellipseIn: CGRect(x: x - dotR, y: y - dotR, width: dotR * 2, height: dotR * 2)), with: .color(color))
             }
         }
