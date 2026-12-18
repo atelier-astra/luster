@@ -107,6 +107,11 @@ struct CommandPaletteView: View {
         )
 
         cmds.append(
+            PaletteCommand(id: "surface-motion", title: vm.prefs.subtleMotionEnabled ? "Disable Subtle Studio Motion" : "Enable Subtle Studio Motion", subtitle: "Orbital scan loaders, hairline border beams & rolling counters", icon: "sparkles.rectangle.stack", category: "Surface", shortcut: nil) {
+                vm.prefs.subtleMotionEnabled.toggle()
+            }
+        )
+        cmds.append(
             PaletteCommand(id: "pref-sidebar", title: vm.isSidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar", subtitle: "Switch between full rail and compact icon bar", icon: "sidebar.left", category: "Studio", shortcut: "⌘\\") {
                 withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
                     vm.isSidebarCollapsed.toggle()
@@ -249,6 +254,15 @@ struct CommandPaletteView: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .strokeBorder(palette.hairlineStrong, lineWidth: 1.0)
+            )
+            .studioBorderBeam(
+                active: true,
+                enabled: vm.prefs.subtleMotionEnabled,
+                cornerRadius: 10,
+                tint: palette.amber.opacity(0.75),
+                secondaryTint: palette.inkPrimary,
+                lineWidth: 1.15,
+                duration: 5.5
             )
             .shadow(color: Color.black.opacity(palette.isDark ? 0.55 : 0.16), radius: 26, y: 12)
             .offset(y: -36)

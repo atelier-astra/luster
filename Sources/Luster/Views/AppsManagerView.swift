@@ -27,8 +27,8 @@ struct AppsManagerView: View {
 
             if vm.apps.isScanning && !vm.apps.hasScanned {
                 Spacer()
-                VStack(spacing: 10) {
-                    ProgressView()
+                VStack(spacing: 12) {
+                    StudioOrbIndicator(kind: .scanning, palette: palette, size: 34, enabled: vm.prefs.subtleMotionEnabled)
                     Text("Indexing installed applications, containers & leftovers…")
                         .font(.system(size: 13, design: .serif))
                         .italic()
@@ -212,13 +212,26 @@ struct AppsManagerView: View {
                 Task { await vm.runAppsScan() }
             } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: "arrow.clockwise").font(.system(size: 10))
+                    if vm.apps.isScanning {
+                        StudioOrbIndicator(kind: .scanning, palette: palette, size: 13, enabled: vm.prefs.subtleMotionEnabled)
+                    } else {
+                        Image(systemName: "arrow.clockwise").font(.system(size: 10))
+                    }
                     Text(vm.apps.isScanning ? "Scanning…" : "Refresh").font(.system(size: 11, weight: .medium))
                 }
                 .foregroundStyle(palette.inkPrimary)
                 .padding(.horizontal, 10)
                 .frame(height: 27)
                 .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(palette.hairlineStrong, lineWidth: 0.85))
+                .studioBorderBeam(
+                    active: vm.apps.isScanning,
+                    enabled: vm.prefs.subtleMotionEnabled,
+                    cornerRadius: 5,
+                    tint: palette.amber,
+                    secondaryTint: palette.inkPrimary,
+                    lineWidth: 1.2,
+                    duration: 2.0
+                )
             }
             .buttonStyle(StudioTactileButtonStyle())
             .disabled(vm.apps.isScanning)

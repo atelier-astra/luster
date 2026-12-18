@@ -106,6 +106,15 @@ struct MainView: View {
                                     .strokeBorder(palette.inkPrimary.opacity(0.45), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
                             )
                     )
+                    .studioBorderBeam(
+                        active: isDropTargeted,
+                        enabled: vm.prefs.subtleMotionEnabled,
+                        cornerRadius: 12,
+                        tint: palette.amber,
+                        secondaryTint: palette.sage,
+                        lineWidth: 1.4,
+                        duration: 2.2
+                    )
                     .shadow(color: Color.black.opacity(palette.isDark ? 0.45 : 0.14), radius: 22, y: 10)
                 }
                 .transition(.opacity)
@@ -739,6 +748,47 @@ struct MainView: View {
                             isOn: Bindable(vm.prefs).isTranslucentGlass
                         )
                         .padding(.top, 6)
+
+                        prefToggle(
+                            title: "Subtle Studio Motion (Beta)",
+                            subtitle: "Dotted orbital scan/clean indicators, active hairline border beams & rolling counters (0% idle CPU)",
+                            isOn: Bindable(vm.prefs).subtleMotionEnabled
+                        )
+                        .padding(.top, 4)
+
+                        // Live Beta Motion Preview Strip (visible only inside Preferences)
+                        HStack(spacing: 14) {
+                            motionPreviewChip(title: "Scan", kind: .scanning)
+                            Rectangle().fill(palette.hairline).frame(width: 0.8, height: 18)
+                            motionPreviewChip(title: "Clean", kind: .cleaning)
+                            Rectangle().fill(palette.hairline).frame(width: 0.8, height: 18)
+                            motionPreviewChip(title: "Work", kind: .working)
+                            Spacer()
+                            Text(vm.prefs.subtleMotionEnabled ? "ACTIVE" : "PAUSED")
+                                .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                                .tracking(0.9)
+                                .foregroundStyle(vm.prefs.subtleMotionEnabled ? palette.amber : palette.inkTertiary)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(palette.surfaceSubtle)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .strokeBorder(palette.hairline, lineWidth: 0.8)
+                                )
+                        )
+                        .studioBorderBeam(
+                            active: true,
+                            enabled: vm.prefs.subtleMotionEnabled,
+                            cornerRadius: 6,
+                            tint: palette.amber.opacity(0.85),
+                            secondaryTint: palette.sage,
+                            lineWidth: 1.15,
+                            duration: 3.4
+                        )
+                        .padding(.top, 2)
                     }
 
                     Rectangle().fill(palette.hairline).frame(height: 1)
@@ -998,6 +1048,20 @@ struct MainView: View {
             .help("Remove")
         }
         .padding(.vertical, 7)
+    }
+
+    private func motionPreviewChip(title: String, kind: StudioOrbKind) -> some View {
+        HStack(spacing: 7) {
+            StudioOrbIndicator(
+                kind: kind,
+                palette: palette,
+                size: 16,
+                enabled: vm.prefs.subtleMotionEnabled
+            )
+            Text(title)
+                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(palette.inkSecondary)
+        }
     }
 
     private func prefToggle(title: String, subtitle: String, isOn: Binding<Bool>) -> some View {

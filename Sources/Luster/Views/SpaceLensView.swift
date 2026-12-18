@@ -11,6 +11,7 @@ struct SpaceLensView: View {
     @State private var confirmTrashDuplicates = false
     @State private var hoveredTile: TreemapTile?
     @State private var filterText: String = ""
+    @State private var treemapSettled: Bool = true
     @FocusState private var isListFocused: Bool
 
     private var filteredNodes: [SpaceNode] {
@@ -88,6 +89,12 @@ struct SpaceLensView: View {
         .onChange(of: vm.spaceLens.currentURL) { _, _ in
             filterText = ""
             hoveredTile = nil
+            if vm.prefs.subtleMotionEnabled {
+                treemapSettled = false
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
+                    treemapSettled = true
+                }
+            }
         }
         .onAppear {
             if !vm.spaceLens.hasScanned && !vm.spaceLens.isScanning {
@@ -292,11 +299,12 @@ struct SpaceLensView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 7) {
                 if vm.spaceLens.isScanning {
-                    ProgressView().controlSize(.mini)
+                    StudioOrbIndicator(kind: .scanning, palette: palette, size: 14, enabled: vm.prefs.subtleMotionEnabled)
                 }
                 Text(vm.spaceLens.totalBytes > 0 ? "\(ByteFormat.string(vm.spaceLens.totalBytes)) mapped" : "Mapping…")
                     .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                     .foregroundStyle(palette.inkSecondary)
+                    .studioNumericRoll(value: vm.spaceLens.totalBytes, enabled: vm.prefs.subtleMotionEnabled)
                 Spacer()
             }
 
@@ -312,8 +320,8 @@ struct SpaceLensView: View {
                         maxTiles: 16
                     )
                     ZStack(alignment: .topLeading) {
-                        ForEach(tiles) { tile in
-                            treemapTileView(tile)
+                        ForEach(Array(tiles.enumerated()), id: \.element.id) { idx, tile in
+                            treemapTileView(tile, index: idx)
                         }
                     }
                 }
@@ -356,11 +364,15 @@ struct SpaceLensView: View {
     }
 
     @ViewBuilder
-    private func treemapTileView(_ tile: TreemapTile) -> some View {
+    private func treemapTileView(_ tile: TreemapTile, index: Int) -> some View {
         let insetRect = tile.rect.insetBy(dx: 3, dy: 3)
         if insetRect.width > 4 && insetRect.height > 4 {
             let fill = tile.isOther ? palette.surfaceSubtle : palette.treemapFill(index: tile.colorIndex)
             let hovered = hoveredTile?.id == tile.id
+            let motion = vm.prefs.subtleMotionEnabled
+            let settledScale: CGFloat = (!motion || treemapSettled) ? (hovered ? 1.006 : 1.0) : 0.968
+            let settledOpacity: Double = (!motion || treemapSettled) ? 1.0 : 0.0
+            let staggerDelay = min(0.16, Double(index) * 0.013)
 
             Button {
                 if let node = tile.node {
@@ -397,6 +409,12 @@ struct SpaceLensView: View {
                     }
                 }
                 .frame(width: insetRect.width, height: insetRect.height)
+                .scaleEffect(settledScale)
+                .opacity(settledOpacity)
+                .animation(
+                    motion ? .spring(response: 0.24, dampingFraction: 0.86).delay(treemapSettled ? staggerDelay : 0) : nil,
+                    value: treemapSettled
+                )
             }
             .buttonStyle(.plain)
             .position(x: insetRect.midX, y: insetRect.midY)
@@ -429,11 +447,12 @@ struct SpaceLensView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 if vm.spaceLens.isScanning {
-                    ProgressView().controlSize(.mini)
+                    StudioOrbIndicator(kind: .scanning, palette: palette, size: 14, enabled: vm.prefs.subtleMotionEnabled)
                 }
                 Text(vm.spaceLens.totalBytes > 0 ? "\(ByteFormat.string(vm.spaceLens.totalBytes)) mapped" : "Proportional Storage Map")
                     .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                     .foregroundStyle(palette.inkSecondary)
+                    .studioNumericRoll(value: vm.spaceLens.totalBytes, enabled: vm.prefs.subtleMotionEnabled)
 
                 Spacer()
 
@@ -830,8 +849,8 @@ struct SpaceLensView: View {
     }
 
     private func scanningPlaceholder(_ text: String) -> some View {
-        VStack(spacing: 10) {
-            ProgressView().controlSize(.regular)
+        VStack(spacing: 12) {
+            StudioOrbIndicator(kind: .scanning, palette: palette, size: 34, enabled: vm.prefs.subtleMotionEnabled)
             Text(text)
                 .font(.system(size: 13, design: .serif))
                 .italic()

@@ -1303,6 +1303,7 @@ public struct LusterPreferences: Codable, Sendable {
     public var surfaceMode: LusterSurfaceMode = .blackboard
     public var themeID: LusterThemeID = .atelierAstra
     public var isTranslucentGlass: Bool = true
+    public var subtleMotionEnabled: Bool = true
     public var soundEnabled: Bool = true
     public var moveToTrashOnly: Bool = true
     public var showHiddenInSpaceLens: Bool = false
@@ -1322,6 +1323,7 @@ public struct LusterPreferences: Codable, Sendable {
         surfaceMode = try c.decodeIfPresent(LusterSurfaceMode.self, forKey: .surfaceMode) ?? .blackboard
         themeID = try c.decodeIfPresent(LusterThemeID.self, forKey: .themeID) ?? .atelierAstra
         isTranslucentGlass = try c.decodeIfPresent(Bool.self, forKey: .isTranslucentGlass) ?? true
+        subtleMotionEnabled = try c.decodeIfPresent(Bool.self, forKey: .subtleMotionEnabled) ?? true
         soundEnabled = try c.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? true
         moveToTrashOnly = try c.decodeIfPresent(Bool.self, forKey: .moveToTrashOnly) ?? true
         showHiddenInSpaceLens = try c.decodeIfPresent(Bool.self, forKey: .showHiddenInSpaceLens) ?? false

@@ -14,6 +14,9 @@ public final class PreferencesStore {
     public var isTranslucentGlass: Bool = true {
         didSet { persist() }
     }
+    public var subtleMotionEnabled: Bool = true {
+        didSet { persist() }
+    }
     public var soundEnabled: Bool = true {
         didSet { persist() }
     }
@@ -169,6 +172,7 @@ public final class PreferencesStore {
         surfaceMode = prefs.surfaceMode
         themeID = prefs.themeID
         isTranslucentGlass = prefs.isTranslucentGlass
+        subtleMotionEnabled = prefs.subtleMotionEnabled
         soundEnabled = prefs.soundEnabled
         moveToTrashOnly = prefs.moveToTrashOnly
         showHiddenInSpaceLens = prefs.showHiddenInSpaceLens
@@ -188,6 +192,7 @@ public final class PreferencesStore {
         prefs.surfaceMode = surfaceMode
         prefs.themeID = themeID
         prefs.isTranslucentGlass = isTranslucentGlass
+        prefs.subtleMotionEnabled = subtleMotionEnabled
         prefs.soundEnabled = soundEnabled
         prefs.moveToTrashOnly = moveToTrashOnly
         prefs.showHiddenInSpaceLens = showHiddenInSpaceLens

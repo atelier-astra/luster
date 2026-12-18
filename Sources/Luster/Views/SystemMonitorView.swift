@@ -93,6 +93,7 @@ struct SystemMonitorView: View {
                         .font(.system(size: 32, design: .serif))
                         .monospacedDigit()
                         .foregroundStyle(palette.inkPrimary)
+                        .studioNumericRoll(value: Int(vm.telemetry.cpu.totalPercent.rounded()), enabled: vm.prefs.subtleMotionEnabled)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
@@ -188,6 +189,7 @@ struct SystemMonitorView: View {
                         .font(.system(size: 32, design: .serif))
                         .monospacedDigit()
                         .foregroundStyle(palette.inkPrimary)
+                        .studioNumericRoll(value: Int((mem.usedFraction * 100).rounded()), enabled: vm.prefs.subtleMotionEnabled)
                 }
                 Spacer()
                 Text("\(vm.telemetry.systemInfo.memoryGB) GB")
@@ -252,6 +254,7 @@ struct SystemMonitorView: View {
                         .foregroundStyle(vm.telemetry.storage.isLowSpace ? palette.terracotta : palette.inkPrimary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
+                        .studioNumericRoll(value: vm.telemetry.storage.availableBytes, enabled: vm.prefs.subtleMotionEnabled)
                     Text("free")
                         .font(.system(size: 12, design: .serif))
                         .italic()
@@ -474,7 +477,7 @@ struct SystemMonitorView: View {
                             }
                             Spacer()
                             if vm.cleanup.isEmptyingTrash {
-                                ProgressView().controlSize(.small)
+                                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 14, enabled: vm.prefs.subtleMotionEnabled)
                             } else if vm.cleanup.trashItemCount > 0 {
                                 StudioStampBadge(text: "EMPTY", tint: palette.terracotta)
                             }
@@ -519,7 +522,7 @@ struct SystemMonitorView: View {
                                 Spacer()
 
                                 if running {
-                                    ProgressView().controlSize(.small)
+                                    StudioOrbIndicator(kind: .working, palette: palette, size: 14, enabled: vm.prefs.subtleMotionEnabled)
                                 } else {
                                     Image(systemName: task == .inspectLocalSnapshots ? "chevron.right" : "play")
                                         .font(.system(size: 10, weight: .semibold))
@@ -576,7 +579,14 @@ struct SystemMonitorView: View {
 
                 if vm.telemetry.isLoadingSnapshots {
                     Spacer()
-                    HStack { Spacer(); ProgressView("Reading APFS snapshot timeline…"); Spacer() }
+                    VStack(spacing: 10) {
+                        StudioOrbIndicator(kind: .scanning, palette: palette, size: 30, enabled: vm.prefs.subtleMotionEnabled)
+                        Text("Reading APFS snapshot timeline…")
+                            .font(.system(size: 13, design: .serif))
+                            .italic()
+                            .foregroundStyle(palette.inkSecondary)
+                    }
+                    .frame(maxWidth: .infinity)
                     Spacer()
                 } else if vm.telemetry.apfsSnapshots.isEmpty {
                     Spacer()
@@ -632,7 +642,7 @@ struct SystemMonitorView: View {
                     Button { Task { await vm.thinAPFSSnapshots() } } label: {
                         HStack(spacing: 6) {
                             if vm.telemetry.isThinningSnapshots {
-                                ProgressView().controlSize(.small)
+                                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 14, enabled: vm.prefs.subtleMotionEnabled)
                             } else {
                                 Image(systemName: "scissors").font(.system(size: 11))
                             }

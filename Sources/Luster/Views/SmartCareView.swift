@@ -275,15 +275,20 @@ struct JunkCleanupStudioView: View {
                         .tracking(1.4)
                         .foregroundStyle(palette.inkTertiary)
 
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    HStack(alignment: .center, spacing: 12) {
                         Text(isScanning ? "Scanning…" : (isCleaning ? "Cleaning…" : ByteFormat.string(heroDisplayBytes)))
                             .font(.system(size: 40, weight: .regular, design: .serif))
                             .monospacedDigit()
                             .foregroundStyle(palette.inkPrimary)
-                            .contentTransition(.numericText())
+                            .studioNumericRoll(value: heroDisplayBytes, enabled: vm.prefs.subtleMotionEnabled)
 
-                        if isScanning {
-                            ProgressView().controlSize(.small)
+                        if isScanning || isCleaning {
+                            StudioOrbIndicator(
+                                kind: isCleaning ? .cleaning : .scanning,
+                                palette: palette,
+                                size: 22,
+                                enabled: vm.prefs.subtleMotionEnabled
+                            )
                         }
                     }
 
@@ -299,19 +304,33 @@ struct JunkCleanupStudioView: View {
                     Button {
                         confirmCleanAlert = true
                     } label: {
-                        Text(selectedCount > 0 ? "Clean \(ByteFormat.string(selectedBytes))" : "Clean Selected")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(selectedCount > 0 ? palette.ctaInk : palette.inkTertiary)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 8)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(selectedCount > 0 ? palette.ctaFill : palette.surfaceSubtle)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                            .strokeBorder(selectedCount > 0 ? palette.ctaFill : palette.hairline, lineWidth: 0.9)
-                                    )
-                            )
+                        HStack(spacing: 6) {
+                            if isCleaning {
+                                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 13, enabled: vm.prefs.subtleMotionEnabled)
+                            }
+                            Text(isCleaning ? "Cleaning…" : (selectedCount > 0 ? "Clean \(ByteFormat.string(selectedBytes))" : "Clean Selected"))
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .foregroundStyle(selectedCount > 0 ? palette.ctaInk : palette.inkTertiary)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(selectedCount > 0 ? palette.ctaFill : palette.surfaceSubtle)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .strokeBorder(selectedCount > 0 ? palette.ctaFill : palette.hairline, lineWidth: 0.9)
+                                )
+                        )
+                        .studioBorderBeam(
+                            active: isCleaning,
+                            enabled: vm.prefs.subtleMotionEnabled,
+                            cornerRadius: 6,
+                            tint: palette.amber,
+                            secondaryTint: palette.sage,
+                            lineWidth: 1.35,
+                            duration: 1.8
+                        )
                     }
                     .buttonStyle(StudioTactileButtonStyle())
                     .disabled(selectedCount == 0 || isScanning || isCleaning)
@@ -325,19 +344,33 @@ struct JunkCleanupStudioView: View {
                             }
                         }
                     } label: {
-                        Text(isScanning ? "Scanning…" : "Rescan")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(palette.inkPrimary)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(Color.clear)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                            .strokeBorder(palette.hairlineStrong, lineWidth: 0.9)
-                                    )
-                            )
+                        HStack(spacing: 6) {
+                            if isScanning {
+                                StudioOrbIndicator(kind: .scanning, palette: palette, size: 13, enabled: vm.prefs.subtleMotionEnabled)
+                            }
+                            Text(isScanning ? "Scanning…" : "Rescan")
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        .foregroundStyle(palette.inkPrimary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(Color.clear)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .strokeBorder(palette.hairlineStrong, lineWidth: 0.9)
+                                )
+                        )
+                        .studioBorderBeam(
+                            active: isScanning,
+                            enabled: vm.prefs.subtleMotionEnabled,
+                            cornerRadius: 6,
+                            tint: palette.amber,
+                            secondaryTint: palette.inkPrimary,
+                            lineWidth: 1.25,
+                            duration: 2.0
+                        )
                     }
                     .buttonStyle(StudioTactileButtonStyle())
                     .disabled(isScanning || isCleaning)
@@ -405,7 +438,7 @@ struct JunkCleanupStudioView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 5) {
                             if running {
-                                ProgressView().controlSize(.mini)
+                                StudioOrbIndicator(kind: .working, palette: palette, size: 13, enabled: vm.prefs.subtleMotionEnabled)
                             }
                             Text(tool.kind.title)
                                 .font(.system(size: 11, weight: .medium))
@@ -443,7 +476,7 @@ struct JunkCleanupStudioView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 5) {
                             if vm.cleanup.isPruningDeadLLMFiles {
-                                ProgressView().controlSize(.mini)
+                                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 13, enabled: vm.prefs.subtleMotionEnabled)
                             }
                             Text("Dead Local LLMs")
                                 .font(.system(size: 11, weight: .medium))
@@ -471,6 +504,15 @@ struct JunkCleanupStudioView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .strokeBorder(palette.hairlineStrong, lineWidth: 0.85)
+        )
+        .studioBorderBeam(
+            active: vm.cleanup.runningToolchainAction != nil || vm.cleanup.isPruningDeadLLMFiles,
+            enabled: vm.prefs.subtleMotionEnabled,
+            cornerRadius: 6,
+            tint: palette.amber,
+            secondaryTint: palette.sage,
+            lineWidth: 1.25,
+            duration: 2.2
         )
     }
 
@@ -830,7 +872,7 @@ struct JunkCleanupStudioView: View {
                     .foregroundStyle(palette.inkSecondary)
             }
             if vm.cleanup.busyDockerID == c.id {
-                ProgressView().controlSize(.small)
+                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 14, enabled: vm.prefs.subtleMotionEnabled)
             } else if c.isRunning {
                 Button("Stop") { Task { await vm.stopOrKillDockerContainer(c, forceKill: false) } }
                     .font(.system(size: 10, weight: .medium))
@@ -878,7 +920,7 @@ struct JunkCleanupStudioView: View {
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(palette.inkSecondary)
             if vm.cleanup.busyDockerID == img.id {
-                ProgressView().controlSize(.small)
+                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 14, enabled: vm.prefs.subtleMotionEnabled)
             } else if !img.isInUse {
                 Button { Task { await vm.removeDockerImage(img) } } label: {
                     Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(palette.terracotta).frame(width: 22, height: 22)
@@ -905,7 +947,7 @@ struct JunkCleanupStudioView: View {
                 .font(.system(size: 10.5, design: .monospaced))
                 .foregroundStyle(palette.inkSecondary)
             if vm.cleanup.busyDockerID == vol.name {
-                ProgressView().controlSize(.small)
+                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 14, enabled: vm.prefs.subtleMotionEnabled)
             } else if !vol.isInUse {
                 Button { volumeToDelete = vol } label: {
                     Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(palette.terracotta).frame(width: 22, height: 22)
@@ -1041,7 +1083,7 @@ struct JunkCleanupStudioView: View {
             }
 
             if vm.cleanup.busyLLMItemID == item.id {
-                ProgressView().controlSize(.small)
+                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 14, enabled: vm.prefs.subtleMotionEnabled)
             } else {
                 Button {
                     if item.health.isDeadJunk {
@@ -1119,7 +1161,7 @@ struct JunkCleanupStudioView: View {
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(palette.inkSecondary)
                             if vm.cleanup.deletingRuntimeID == rt.id {
-                                ProgressView().controlSize(.small)
+                                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 14, enabled: vm.prefs.subtleMotionEnabled)
                             } else if rt.isDeletable {
                                 Button { runtimeToDelete = rt } label: {
                                     Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(palette.terracotta).frame(width: 22, height: 22)
