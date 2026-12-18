@@ -199,40 +199,81 @@ struct MainView: View {
 
             VStack(alignment: .leading, spacing: 0) {
                 // Brand Mark + Collapse / Expand Sidebar Toggle (sits calmly below macOS traffic lights)
-                HStack(spacing: collapsed ? 0 : 9) {
-                    StudioLusterMark(size: collapsed ? 17 : 19, color: palette.inkPrimary)
+                if collapsed {
+                    VStack(spacing: 10) {
+                        Button {
+                            withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                                vm.isSidebarCollapsed = false
+                            }
+                        } label: {
+                            StudioLusterMark(size: 19, color: palette.inkPrimary)
+                                .frame(width: 28, height: 24)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Expand Sidebar (⌘\\)")
 
-                    if !collapsed {
+                        Button {
+                            withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                                vm.isSidebarCollapsed = false
+                            }
+                        } label: {
+                            Image(systemName: "sidebar.left")
+                                .font(.system(size: 12.5, weight: .regular))
+                                .foregroundStyle(isHoveringSidebarToggle ? palette.inkPrimary : palette.inkTertiary)
+                                .frame(width: 28, height: 24)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                        .fill(isHoveringSidebarToggle ? palette.surfaceHover : Color.clear)
+                                )
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(StudioTactileButtonStyle())
+                        .onHover { isHoveringSidebarToggle = $0 }
+                        .help("Expand Sidebar (⌘\\)")
+
+                        Rectangle()
+                            .fill(palette.hairline)
+                            .frame(width: 24, height: 0.8)
+                            .padding(.top, 2)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 44)
+                    .padding(.bottom, 12)
+                } else {
+                    HStack(spacing: 9) {
+                        StudioLusterMark(size: 19, color: palette.inkPrimary)
+
                         Text("Luster")
                             .font(.system(size: 18, design: .serif))
                             .foregroundStyle(palette.inkPrimary)
                             .lineLimit(1)
-                    }
 
-                    Spacer(minLength: 4)
+                        Spacer(minLength: 4)
 
-                    Button {
-                        withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
-                            vm.isSidebarCollapsed.toggle()
+                        Button {
+                            withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                                vm.isSidebarCollapsed = true
+                            }
+                        } label: {
+                            Image(systemName: "sidebar.left")
+                                .font(.system(size: 12.5, weight: .regular))
+                                .foregroundStyle(isHoveringSidebarToggle ? palette.inkPrimary : palette.inkTertiary)
+                                .frame(width: 24, height: 24)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                        .fill(isHoveringSidebarToggle ? palette.surfaceHover : Color.clear)
+                                )
+                                .contentShape(Rectangle())
                         }
-                    } label: {
-                        Image(systemName: "sidebar.left")
-                            .font(.system(size: 12.5, weight: .regular))
-                            .foregroundStyle(isHoveringSidebarToggle ? palette.inkPrimary : palette.inkTertiary)
-                            .frame(width: 24, height: 24)
-                            .background(
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .fill(isHoveringSidebarToggle ? palette.surfaceHover : Color.clear)
-                            )
-                            .contentShape(Rectangle())
+                        .buttonStyle(StudioTactileButtonStyle())
+                        .onHover { isHoveringSidebarToggle = $0 }
+                        .help("Collapse Sidebar (⌘\\)")
                     }
-                    .buttonStyle(StudioTactileButtonStyle())
-                    .onHover { isHoveringSidebarToggle = $0 }
-                    .help(collapsed ? "Expand Sidebar (⌘\\)" : "Collapse Sidebar (⌘\\)")
+                    .padding(.top, 44)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 22)
                 }
-                .padding(.top, 44)
-                .padding(.horizontal, collapsed ? 13 : 16)
-                .padding(.bottom, 22)
 
                 // Primary 5 Studio Modules
                 VStack(spacing: 2) {
