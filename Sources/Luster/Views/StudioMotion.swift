@@ -478,3 +478,90 @@ extension View {
         }
     }
 }
+
+/// Per-tile "Mechanic" pixel-mosaic overlay for Space Lens Treemap blocks (libraries.dev/img-fx style).
+/// Actively shimmers inside each block while scanning, then snaps cells away tile-by-tile (`reveal: 0 -> 1`)
+/// to expose the crisp chalk-block / paper-cut treemap surface underneath — completely unmounted when settled (0% idle CPU).
+struct StudioTileMosaicOverlay: View {
+    let seed: Int
+    let isActiveScanning: Bool
+    let revealStart: Date?
+    let revealDuration: Double
+    let staggerDelay: Double
+    let palette: StudioPalette
+    let enabled: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let shouldRun = enabled && !reduceMotion && (isActiveScanning || revealStart != nil)
+        if shouldRun {
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                let now = context.date
+                let t = now.timeIntervalSinceReferenceDate
+                let dissolve: Double = {
+                    if isActiveScanning { return 0.12 }
+                    guard let start = revealStart else { return 1.0 }
+                    let elapsed = now.timeIntervalSince(start) - staggerDelay
+                    if elapsed <= 0 { return 0.0 }
+                    return min(1.0, elapsed / max(0.08, revealDuration))
+                }()
+
+                if dissolve < 0.999 {
+                    tileMosaicCanvas(time: t, dissolve: dissolve)
+                }
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    private func tileMosaicCanvas(time t: Double, dissolve: Double) -> some View {
+        Canvas { ctx, sz in
+            guard sz.width > 12 && sz.height > 12 else { return }
+            let cellSize: CGFloat = sz.width > 180 ? 14 : (sz.width > 80 ? 11 : 8)
+            let gap: CGFloat = max(1.5, cellSize * 0.14)
+            let pitch = cellSize + gap
+            let cols = max(1, Int(ceil(sz.width / pitch)))
+            let rows = max(1, Int(ceil(sz.height / pitch)))
+            let corner = max(1.0, cellSize * 0.14)
+
+            let stepTick = floor(t * 9.0)
+            let remain = 1.0 - dissolve
+            let seedOffset = Double((seed &* 37) % 97) * 0.71
+
+            for r in 0..<rows {
+                let ny = Double(r) / Double(max(1, rows))
+                for c in 0..<cols {
+                    let nx = Double(c) / Double(max(1, cols))
+
+                    // Deterministic per-cell reveal threshold (slight top-left -> bottom-right wave bias)
+                    let h = sin(Double(c) * 12.9898 + Double(r) * 78.233 + seedOffset) * 43758.5453
+                    let cellRand = h - floor(h)
+                    let threshold = cellRand * 0.72 + (nx * 0.16 + ny * 0.12)
+                    if threshold >= remain { continue }
+
+                    // Stepped mechanical shimmer intensity while cell is still visible
+                    let shimmer = sin(stepTick * 0.7 + cellRand * Double.pi * 2.0) * 0.5 + 0.5
+                    let quant = (floor(shimmer * 3.0) + 1.0) / 4.0
+
+                    // Soft edge fade as cell approaches its snap-off point
+                    let edgeMargin = min(1.0, (remain - threshold) / 0.18)
+                    let baseAlpha: Double = palette.isDark ? 0.24 : 0.18
+                    let alpha = quant * baseAlpha * edgeMargin
+
+                    let x = CGFloat(c) * pitch
+                    let y = CGFloat(r) * pitch
+                    let rect = CGRect(x: x, y: y, width: cellSize, height: cellSize)
+
+                    // Alternate slightly darker & lighter matte cells so it feels machined inside each colored block
+                    let isLightCell = cellRand > 0.48
+                    let fillColor: Color = isLightCell
+                        ? (palette.isDark ? palette.inkPrimary.opacity(alpha * 0.85) : Color.white.opacity(alpha * 1.45))
+                        : Color.black.opacity(alpha * (palette.isDark ? 1.55 : 0.75))
+
+                    ctx.fill(Path(roundedRect: rect, cornerRadius: corner), with: .color(fillColor))
+                }
+            }
+        }
+    }
+}

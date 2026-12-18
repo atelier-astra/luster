@@ -12,6 +12,8 @@ struct SpaceLensView: View {
     @State private var hoveredTile: TreemapTile?
     @State private var filterText: String = ""
     @State private var treemapSettled: Bool = true
+    @State private var tileRevealStart: Date? = nil
+    @State private var revealCleanupTask: Task<Void, Never>? = nil
     @FocusState private var isListFocused: Bool
 
     private var filteredNodes: [SpaceNode] {
@@ -89,11 +91,16 @@ struct SpaceLensView: View {
         .onChange(of: vm.spaceLens.currentURL) { _, _ in
             filterText = ""
             hoveredTile = nil
-            if vm.prefs.subtleMotionEnabled {
-                treemapSettled = false
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
-                    treemapSettled = true
-                }
+            triggerTreemapMosaicReveal()
+        }
+        .onChange(of: vm.spaceLens.isScanning) { wasScanning, isNowScanning in
+            if wasScanning && !isNowScanning {
+                triggerTreemapMosaicReveal()
+            }
+        }
+        .onChange(of: vm.spaceLens.displayMode) { _, newMode in
+            if newMode == .treemap {
+                triggerTreemapMosaicReveal()
             }
         }
         .onAppear {
@@ -386,6 +393,18 @@ struct SpaceLensView: View {
                 ZStack(alignment: .topLeading) {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(fill)
+                        .overlay {
+                            StudioTileMosaicOverlay(
+                                seed: index + tile.colorIndex * 13,
+                                isActiveScanning: vm.spaceLens.isScanning,
+                                revealStart: tileRevealStart,
+                                revealDuration: 0.44,
+                                staggerDelay: min(0.18, Double(index) * 0.022),
+                                palette: palette,
+                                enabled: vm.prefs.subtleMotionEnabled
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
                         .overlay(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .strokeBorder(
@@ -857,6 +876,29 @@ struct SpaceLensView: View {
             cellSize: 18
         )
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func triggerTreemapMosaicReveal() {
+        guard vm.prefs.subtleMotionEnabled else {
+            tileRevealStart = nil
+            treemapSettled = true
+            return
+        }
+        treemapSettled = false
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
+            treemapSettled = true
+        }
+        let start = Date()
+        tileRevealStart = start
+        revealCleanupTask?.cancel()
+        revealCleanupTask = Task { @MainActor in
+            // Unmount TimelineView cleanly once every staggered tile has finished dissolving (0% idle CPU)
+            try? await Task.sleep(for: .milliseconds(720))
+            guard !Task.isCancelled else { return }
+            if tileRevealStart == start {
+                tileRevealStart = nil
+            }
+        }
     }
 
     private func emptyPlaceholder(_ text: String) -> some View {
