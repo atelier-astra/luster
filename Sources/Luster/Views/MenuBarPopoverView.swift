@@ -2,115 +2,107 @@ import AppKit
 import LusterCore
 import SwiftUI
 
-/// Live macOS Menu Bar Health Companion for Luster — with APFS fill bar, live Network rate, and one-click Studio jumps.
+/// Live macOS Menu Bar Health Companion styled in unified Paper & Blackboard.
 struct MenuBarPopoverView: View {
     let vm: LusterViewModel
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.colorScheme) private var systemColorScheme
 
-    private var theme: LusterThemeID { vm.prefs.themeID }
+    private var palette: StudioPalette {
+        StudioPalette.resolve(vm.prefs.surfaceMode, systemScheme: systemColorScheme)
+    }
 
     private var thermalColor: Color {
         switch vm.telemetry.thermal {
-        case .nominal: LusterSemantic.emerald
-        case .fair: LusterSemantic.amber
-        case .serious: Color(red: 1.0, green: 0.50, blue: 0.34)
-        case .critical: LusterSemantic.coral
+        case .nominal: palette.sage
+        case .fair: palette.amber
+        case .serious, .critical: palette.terracotta
         }
     }
 
     var body: some View {
         ZStack {
-            LinearGradient(
-                colors: [theme.baseTop, theme.baseMid, theme.baseBottom],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+            palette.canvas
+            StudioGrainOverlay(isDark: palette.isDark)
 
             VStack(spacing: 12) {
                 HStack(spacing: 9) {
-                    LusterMark(size: 20, accent: theme.accent)
+                    StudioLusterMark(size: 18, color: palette.inkPrimary)
                     VStack(alignment: .leading, spacing: 0.5) {
                         Text("Luster")
-                            .font(.system(size: 15, design: .serif))
-                            .foregroundStyle(Color.white.opacity(0.95))
+                            .font(.system(size: 16, design: .serif))
+                            .foregroundStyle(palette.inkPrimary)
                         Text("MAC HEALTH")
-                            .font(.system(size: 7.5, weight: .semibold))
-                            .tracking(1.3)
-                            .foregroundStyle(Color.white.opacity(0.42))
+                            .font(.system(size: 8, weight: .semibold, design: .monospaced))
+                            .tracking(1.1)
+                            .foregroundStyle(palette.inkTertiary)
                     }
                     Spacer()
-                    Text(vm.telemetry.thermal.shortLabel)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(thermalColor)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(thermalColor.opacity(0.14)))
+                    StudioStampBadge(text: vm.telemetry.thermal.shortLabel.uppercased(), tint: thermalColor)
                 }
 
-                // 3 Compact Telemetry Tiles
-                HStack(spacing: 8) {
+                Rectangle().fill(palette.hairline).frame(height: 1)
+
+                // 3 Crisp Hairline-Divided Telemetry Metrics
+                HStack(spacing: 0) {
                     miniMetric(
                         title: "FREE DISK",
                         value: ByteFormat.compactGB(vm.telemetry.storage.availableBytes),
-                        tint: vm.telemetry.storage.isLowSpace ? LusterSemantic.coral : theme.accent
+                        tint: vm.telemetry.storage.isLowSpace ? palette.terracotta : palette.inkPrimary
                     )
+                    Rectangle().fill(palette.hairline).frame(width: 1, height: 34)
                     miniMetric(
                         title: "MEMORY",
                         value: "\(Int((vm.telemetry.memory.usedFraction * 100).rounded()))%",
-                        tint: vm.telemetry.memory.pressureLevel == .normal ? LusterSemantic.emerald : LusterSemantic.amber
+                        tint: vm.telemetry.memory.pressureLevel == .normal ? palette.sage : palette.amber
                     )
+                    Rectangle().fill(palette.hairline).frame(width: 1, height: 34)
                     miniMetric(
                         title: "CPU",
                         value: vm.telemetry.hasCPUReading ? "\(Int(vm.telemetry.cpu.totalPercent.rounded()))%" : "—",
-                        tint: Color.white
+                        tint: palette.inkPrimary
                     )
                 }
 
-                // Slim APFS Storage Bar + Live Network Micro-Row
-                VStack(spacing: 6) {
+                // Drafting Storage Bar + Live Network Micro-Row
+                VStack(spacing: 5) {
                     GeometryReader { g in
                         ZStack(alignment: .leading) {
-                            Capsule().fill(Color.white.opacity(0.09))
-                            Capsule()
-                                .fill(
-                                    LinearGradient(
-                                        colors: vm.telemetry.storage.isLowSpace
-                                            ? [LusterSemantic.amber, LusterSemantic.coral]
-                                            : [theme.accent, LusterSemantic.emerald],
-                                        startPoint: .leading,
-                                        endPoint: .trailing
-                                    )
-                                )
-                                .frame(width: max(8, g.size.width * CGFloat(vm.telemetry.storage.usedFraction)))
+                            RoundedRectangle(cornerRadius: 1.5).fill(palette.hairline)
+                            RoundedRectangle(cornerRadius: 1.5)
+                                .fill(vm.telemetry.storage.isLowSpace ? palette.terracotta : palette.sage)
+                                .frame(width: max(6, g.size.width * CGFloat(vm.telemetry.storage.usedFraction)))
                         }
                     }
-                    .frame(height: 5)
+                    .frame(height: 4)
 
                     HStack {
                         Text("\(ByteFormat.compactGB(vm.telemetry.storage.usedBytes)) / \(ByteFormat.compactGB(vm.telemetry.storage.totalBytes))")
-                            .font(.system(size: 9.5))
-                            .monospacedDigit()
-                            .foregroundStyle(Color.white.opacity(0.46))
+                            .font(.system(size: 9.5, design: .monospaced))
+                            .foregroundStyle(palette.inkSecondary)
                         Spacer()
                         HStack(spacing: 6) {
                             Text("↓ " + ByteFormat.rate(vm.telemetry.network.downloadBytesPerSec))
                             Text("↑ " + ByteFormat.rate(vm.telemetry.network.uploadBytesPerSec))
                         }
                         .font(.system(size: 9.5, design: .monospaced))
-                        .foregroundStyle(LusterSemantic.sky.opacity(0.85))
+                        .foregroundStyle(palette.slate)
                     }
                 }
 
-                // Reclaimable Banner
+                Rectangle().fill(palette.hairline).frame(height: 1)
+
+                // Selected to Clean Action Row
                 HStack {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Selected to Clean")
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(Color.white.opacity(0.60))
+                        Text("SELECTED TO CLEAN")
+                            .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                            .tracking(0.8)
+                            .foregroundStyle(palette.inkTertiary)
                         Text(ByteFormat.string(vm.cleanup.smartCareSelectedBytes))
-                            .font(.system(size: 18, weight: .light))
+                            .font(.system(size: 20, design: .serif))
                             .monospacedDigit()
-                            .foregroundStyle(Color.white)
+                            .foregroundStyle(palette.inkPrimary)
                     }
                     Spacer()
                     Button {
@@ -118,29 +110,34 @@ struct MenuBarPopoverView: View {
                     } label: {
                         Text(vm.cleanup.isScanningSmartCare ? "Scanning…" : "Scan Now")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Color(red: 0.04, green: 0.06, blue: 0.10))
+                            .foregroundStyle(palette.ctaInk)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
-                            .background(Capsule().fill(theme.accent))
+                            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(palette.ctaFill))
                     }
-                    .buttonStyle(LusterTactileButtonStyle())
+                    .buttonStyle(StudioTactileButtonStyle())
                     .disabled(vm.cleanup.isScanningSmartCare)
                 }
-                .padding(11)
-                .liquidGlass(in: RoundedRectangle(cornerRadius: 14, style: .continuous), tint: theme.accent, fillOpacity: 0.16)
 
-                // Quick Jump Bar to Any Studio Module
-                HStack(spacing: 6) {
+                // Joined 5-Module Jump Strip
+                HStack(spacing: 0) {
                     quickTabJump(.smartCare, label: "Care")
+                    Rectangle().fill(palette.hairline).frame(width: 0.75)
                     quickTabJump(.spaceLens, label: "Lens")
+                    Rectangle().fill(palette.hairline).frame(width: 0.75)
                     quickTabJump(.devJunk, label: "Dev")
+                    Rectangle().fill(palette.hairline).frame(width: 0.75)
                     quickTabJump(.apps, label: "Apps")
+                    Rectangle().fill(palette.hairline).frame(width: 0.75)
                     quickTabJump(.monitor, label: "Monitor")
                 }
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(palette.hairlineStrong, lineWidth: 0.8))
+                .clipShape(RoundedRectangle(cornerRadius: 6))
 
-                Divider().overlay(Color.white.opacity(0.08))
+                Rectangle().fill(palette.hairline).frame(height: 1)
 
-                HStack(spacing: 6) {
+                // Footer Controls
+                HStack(spacing: 8) {
                     Button {
                         openMainStudioWindow()
                         vm.showEmptyTrashConfirmation = true
@@ -150,12 +147,15 @@ struct MenuBarPopoverView: View {
                             systemImage: "trash"
                         )
                         .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(vm.cleanup.trashItemCount > 0 ? LusterSemantic.amber : Color.white.opacity(0.45))
-                        .padding(.horizontal, 9.5)
-                        .padding(.vertical, 5.5)
-                        .liquidGlass(in: Capsule(), tint: vm.cleanup.trashItemCount > 0 ? LusterSemantic.amber : .white, fillOpacity: 0.14)
+                        .foregroundStyle(vm.cleanup.trashItemCount > 0 ? palette.terracotta : palette.inkTertiary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 5)
+                                .strokeBorder(vm.cleanup.trashItemCount > 0 ? palette.terracotta.opacity(0.5) : palette.hairline, lineWidth: 0.8)
+                        )
                     }
-                    .buttonStyle(LusterTactileButtonStyle())
+                    .buttonStyle(StudioTactileButtonStyle())
                     .disabled(vm.cleanup.trashItemCount == 0)
 
                     Button {
@@ -163,12 +163,12 @@ struct MenuBarPopoverView: View {
                     } label: {
                         Label("Flush DNS", systemImage: "network")
                             .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(Color.white.opacity(0.80))
-                            .padding(.horizontal, 9.5)
-                            .padding(.vertical, 5.5)
-                            .liquidGlass(in: Capsule(), tint: .white, fillOpacity: 0.12)
+                            .foregroundStyle(palette.inkPrimary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(palette.hairlineStrong, lineWidth: 0.8))
                     }
-                    .buttonStyle(LusterTactileButtonStyle())
+                    .buttonStyle(StudioTactileButtonStyle())
                     .disabled(vm.telemetry.runningMaintenanceTask != nil)
 
                     Spacer()
@@ -178,15 +178,15 @@ struct MenuBarPopoverView: View {
                     } label: {
                         Text("Quit")
                             .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Color.white.opacity(0.50))
+                            .foregroundStyle(palette.inkSecondary)
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(15)
+            .padding(16)
         }
         .frame(width: 344)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(palette.preferredColorScheme)
     }
 
     private func quickTabJump(_ tab: LusterTab, label: String) -> some View {
@@ -197,21 +197,17 @@ struct MenuBarPopoverView: View {
         } label: {
             VStack(spacing: 3) {
                 Image(systemName: tab.icon)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(theme.accent)
+                    .font(.system(size: 11, weight: .regular))
+                    .foregroundStyle(palette.inkPrimary)
                 Text(label)
                     .font(.system(size: 9.5, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.75))
+                    .foregroundStyle(palette.inkSecondary)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6.5)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.white.opacity(0.05))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.08), lineWidth: 0.65))
-            )
+            .contentShape(Rectangle())
         }
-        .buttonStyle(LusterTactileButtonStyle())
+        .buttonStyle(.plain)
     }
 
     private func openMainStudioWindow() {
@@ -220,25 +216,18 @@ struct MenuBarPopoverView: View {
     }
 
     private func miniMetric(title: String, value: String, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.system(size: 8.5, weight: .bold))
-                .tracking(0.9)
-                .foregroundStyle(Color.white.opacity(0.45))
+                .font(.system(size: 8, weight: .semibold, design: .monospaced))
+                .tracking(0.8)
+                .foregroundStyle(palette.inkTertiary)
             Text(value)
-                .font(.system(size: 13.5, weight: .semibold))
-                .monospacedDigit()
+                .font(.system(size: 14, weight: .semibold, design: .monospaced))
                 .foregroundStyle(tint)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(Color.white.opacity(0.05))
-                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Color.white.opacity(0.08), lineWidth: 0.7))
-        )
+        .padding(.horizontal, 8)
     }
 }

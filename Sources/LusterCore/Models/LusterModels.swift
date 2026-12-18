@@ -110,7 +110,41 @@ public enum AppSortMode: String, CaseIterable, Identifiable, Codable, Sendable {
     }
 }
 
-// MARK: - Atelier Astra Liquid Glass Themes
+// MARK: - Studio Paper & Blackboard Surface Modes
+
+public enum LusterSurfaceMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    case blackboard
+    case paper
+    case system
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .blackboard: "Blackboard"
+        case .paper: "Drafting Paper"
+        case .system: "Match macOS"
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .blackboard: "Matte mineral slate & warm chalk"
+        case .paper: "Warm archival cotton paper & ink"
+        case .system: "Paper in Light, Blackboard in Dark"
+        }
+    }
+
+    public var icon: String {
+        switch self {
+        case .blackboard: "moon.fill"
+        case .paper: "doc.plaintext"
+        case .system: "circle.lefthalf.filled"
+        }
+    }
+}
+
+// MARK: - Legacy Theme IDs (Preserved for Preferences Backwards Compatibility)
 
 public enum LusterThemeID: String, CaseIterable, Identifiable, Codable, Sendable {
     case atelierAstra
@@ -1266,6 +1300,7 @@ public struct CleanupRecord: Identifiable, Codable, Sendable {
 }
 
 public struct LusterPreferences: Codable, Sendable {
+    public var surfaceMode: LusterSurfaceMode = .blackboard
     public var themeID: LusterThemeID = .atelierAstra
     public var isTranslucentGlass: Bool = false
     public var soundEnabled: Bool = true
@@ -1284,6 +1319,7 @@ public struct LusterPreferences: Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        surfaceMode = try c.decodeIfPresent(LusterSurfaceMode.self, forKey: .surfaceMode) ?? .blackboard
         themeID = try c.decodeIfPresent(LusterThemeID.self, forKey: .themeID) ?? .atelierAstra
         isTranslucentGlass = try c.decodeIfPresent(Bool.self, forKey: .isTranslucentGlass) ?? false
         soundEnabled = try c.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? true

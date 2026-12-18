@@ -2,10 +2,11 @@ import AppKit
 import LusterCore
 import SwiftUI
 
-/// Installed Applications Uninstaller (with Bundle vs Library split bar, Reset App Data, & per-artifact selection),
-/// Orphaned Leftovers, and Launch Agents controller.
+/// Installed Applications Uninstaller (with Bundle vs Library split ruler, Reset App Data, & per-artifact selection),
+/// Orphaned Leftovers, and Launch Agents controller — styled in Paper & Blackboard.
 struct AppsManagerView: View {
     let vm: LusterViewModel
+    let palette: StudioPalette
 
     @State private var appToUninstall: InstalledAppItem?
     @State private var appToResetData: InstalledAppItem?
@@ -14,96 +15,15 @@ struct AppsManagerView: View {
     @State private var includeSupportOnUninstall = true
     @State private var copiedBundleID: String?
     @FocusState private var isSearchFocused: Bool
-    @Namespace private var subTabNamespace
-
-    private var theme: LusterThemeID { vm.prefs.themeID }
 
     var body: some View {
-        VStack(spacing: 12) {
-            // Sub-Tab Selector (Sliding Pill) + Search Bar + Sort Picker
-            HStack(spacing: 10) {
-                HStack(spacing: 3) {
-                    subTabPill("Applications (\(vm.apps.installedApps.count))", index: 0)
-                    subTabPill("Leftovers (\(vm.apps.orphanedLeftovers.count))", index: 1)
-                    subTabPill("Launch Agents (\(vm.apps.launchAgents.count))", index: 2)
-                }
-                .padding(3)
-                .liquidGlass(in: Capsule(), tint: theme.accent, fillOpacity: 0.18)
+        VStack(spacing: 0) {
+            topHeaderBar
+                .padding(.horizontal, 28)
+                .padding(.top, 24)
+                .padding(.bottom, 14)
 
-                if vm.apps.appsSubTab == 0 {
-                    HStack(spacing: 6) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(Color.white.opacity(0.45))
-                        TextField("Filter applications… (⌘F)", text: Bindable(vm.apps).searchQuery)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 12))
-                            .foregroundStyle(Color.white)
-                            .focused($isSearchFocused)
-                        if !vm.apps.searchQuery.isEmpty {
-                            Button {
-                                vm.apps.searchQuery = ""
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(Color.white.opacity(0.45))
-                            }
-                            .buttonStyle(.plain)
-                            .help("Clear search")
-                        }
-                    }
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 6)
-                    .frame(maxWidth: 230)
-                    .liquidGlass(in: Capsule(), tint: .white, fillOpacity: 0.12)
-
-                    Menu {
-                        ForEach(AppSortMode.allCases) { mode in
-                            Button {
-                                vm.apps.sortMode = mode
-                            } label: {
-                                if vm.apps.sortMode == mode {
-                                    Label(mode.title, systemImage: "checkmark")
-                                } else {
-                                    Text(mode.title)
-                                }
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "arrow.up.arrow.down")
-                                .font(.system(size: 10))
-                            Text(vm.apps.sortMode.title)
-                                .font(.system(size: 11, weight: .medium))
-                        }
-                        .foregroundStyle(Color.white.opacity(0.82))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .liquidGlass(in: Capsule(), tint: .white, fillOpacity: 0.12)
-                    }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
-                }
-
-                Spacer()
-
-                Button {
-                    Task { await vm.runAppsScan() }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 10.5))
-                        Text(vm.apps.isScanning ? "Scanning…" : "Refresh")
-                            .font(.system(size: 11.5, weight: .medium))
-                    }
-                    .foregroundStyle(Color.white.opacity(0.85))
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 6)
-                    .liquidGlass(in: Capsule(), tint: theme.accent, fillOpacity: 0.16)
-                }
-                .buttonStyle(LusterTactileButtonStyle())
-                .disabled(vm.apps.isScanning)
-            }
+            Rectangle().fill(palette.hairline).frame(height: 1)
 
             if vm.apps.isScanning && !vm.apps.hasScanned {
                 Spacer()
@@ -112,13 +32,14 @@ struct AppsManagerView: View {
                     Text("Indexing installed applications, containers & leftovers…")
                         .font(.system(size: 13, design: .serif))
                         .italic()
-                        .foregroundStyle(Color.white.opacity(0.6))
+                        .foregroundStyle(palette.inkSecondary)
                 }
                 Spacer()
             } else if vm.apps.appsSubTab == 0 {
-                HStack(spacing: 14) {
+                HStack(spacing: 0) {
                     appListPanel
-                        .frame(width: 344)
+                        .frame(width: 316)
+                    Rectangle().fill(palette.hairline).frame(width: 1)
                     appDetailPanel
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -184,7 +105,7 @@ struct AppsManagerView: View {
             }
         } message: {
             if let app = appToResetData {
-                Text("\(app.name).app will stay installed, while \(ByteFormat.count(app.selectedSupportArtifacts.count, singular: "selected Library folder/file")) (\(ByteFormat.string(app.selectedSupportBytes))) will be moved to Trash with instant Undo.")
+                Text("\(app.name).app will stay installed, while \(ByteFormat.count(app.selectedSupportArtifacts.count, singular: "selected Library folder/file")) (\(ByteFormat.string(app.selectedSupportBytes))) will be moved to Trash with instant ⌘Z Undo.")
             }
         }
         .alert("Move Leftover to Trash?", isPresented: Binding(
@@ -221,83 +142,164 @@ struct AppsManagerView: View {
         }
     }
 
-    private func subTabPill(_ title: String, index: Int) -> some View {
+    // MARK: - Top Header Bar
+
+    private var topHeaderBar: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 0) {
+                subTabButton("Applications (\(vm.apps.installedApps.count))", index: 0)
+                Rectangle().fill(palette.hairlineStrong).frame(width: 0.75)
+                subTabButton("Leftovers (\(vm.apps.orphanedLeftovers.count))", index: 1)
+                Rectangle().fill(palette.hairlineStrong).frame(width: 0.75)
+                subTabButton("Launch Agents (\(vm.apps.launchAgents.count))", index: 2)
+            }
+            .background(palette.surfaceElevated.opacity(0.65))
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(palette.hairlineStrong, lineWidth: 0.85))
+            .fixedSize(horizontal: true, vertical: true)
+
+            if vm.apps.appsSubTab == 0 {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(palette.inkTertiary)
+                    TextField("Filter applications… (⌘F)", text: Bindable(vm.apps).searchQuery)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(palette.inkPrimary)
+                        .focused($isSearchFocused)
+                    if !vm.apps.searchQuery.isEmpty {
+                        Button { vm.apps.searchQuery = "" } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(palette.inkTertiary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .frame(maxWidth: 205, minHeight: 27, maxHeight: 27)
+                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(palette.hairlineStrong, lineWidth: 0.85))
+
+                Menu {
+                    ForEach(AppSortMode.allCases) { mode in
+                        Button { vm.apps.sortMode = mode } label: {
+                            if vm.apps.sortMode == mode {
+                                Label(mode.title, systemImage: "checkmark")
+                            } else {
+                                Text(mode.title)
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.up.arrow.down").font(.system(size: 9.5))
+                        Text(vm.apps.sortMode.title).font(.system(size: 11, weight: .medium))
+                    }
+                    .foregroundStyle(palette.inkPrimary)
+                    .padding(.horizontal, 10)
+                    .frame(height: 27)
+                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(palette.hairlineStrong, lineWidth: 0.85))
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+            }
+
+            Spacer(minLength: 4)
+
+            Button {
+                Task { await vm.runAppsScan() }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "arrow.clockwise").font(.system(size: 10))
+                    Text(vm.apps.isScanning ? "Scanning…" : "Refresh").font(.system(size: 11, weight: .medium))
+                }
+                .foregroundStyle(palette.inkPrimary)
+                .padding(.horizontal, 10)
+                .frame(height: 27)
+                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(palette.hairlineStrong, lineWidth: 0.85))
+            }
+            .buttonStyle(StudioTactileButtonStyle())
+            .disabled(vm.apps.isScanning)
+        }
+    }
+
+    private func subTabButton(_ title: String, index: Int) -> some View {
         let active = vm.apps.appsSubTab == index
         return Button {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+            withAnimation(.easeOut(duration: 0.14)) {
                 vm.apps.appsSubTab = index
             }
         } label: {
             Text(title)
-                .font(.system(size: 11.5, weight: active ? .semibold : .regular))
-                .foregroundStyle(active ? Color.white : Color.white.opacity(0.55))
+                .font(.system(size: 11, weight: active ? .semibold : .regular))
+                .foregroundStyle(active ? palette.ctaInk : palette.inkSecondary)
                 .padding(.horizontal, 11)
                 .padding(.vertical, 5.5)
-                .background {
-                    if active {
-                        Capsule()
-                            .fill(theme.accent.opacity(0.24))
-                            .overlay(Capsule().strokeBorder(theme.accent.opacity(0.35), lineWidth: 0.65))
-                            .matchedGeometryEffect(id: "apps-subtab-pill", in: subTabNamespace)
-                    }
-                }
+                .background(active ? palette.ctaFill : Color.clear)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: - Installed Applications Panel
+    // MARK: - Installed Applications Ruled List
 
     private var appListPanel: some View {
         ScrollView {
-            LazyVStack(spacing: 6) {
+            LazyVStack(spacing: 0) {
                 ForEach(vm.apps.filteredApps) { app in
                     let selected = vm.apps.selectedApp?.id == app.id
                     Button {
                         vm.apps.selectedAppID = app.id
                     } label: {
-                        HStack(spacing: 10) {
-                            Image(nsImage: vm.apps.icon(for: app.path))
-                                .resizable()
-                                .frame(width: 28, height: 28)
+                        HStack(spacing: 0) {
+                            Rectangle()
+                                .fill(selected ? palette.inkPrimary : Color.clear)
+                                .frame(width: 2.5)
 
-                            VStack(alignment: .leading, spacing: 1.5) {
-                                HStack(spacing: 5) {
-                                    Text(app.name)
-                                        .font(.system(size: 12.5, weight: .medium))
-                                        .foregroundStyle(Color.white.opacity(0.94))
-                                        .lineLimit(1)
-                                    if app.isRunning {
-                                        Circle()
-                                            .fill(LusterSemantic.emerald)
-                                            .frame(width: 5.5, height: 5.5)
-                                            .help("Currently running")
+                            HStack(spacing: 10) {
+                                Image(nsImage: vm.apps.icon(for: app.path))
+                                    .resizable()
+                                    .frame(width: 26, height: 26)
+
+                                VStack(alignment: .leading, spacing: 1.5) {
+                                    HStack(spacing: 5) {
+                                        Text(app.name)
+                                            .font(.system(size: 12.5, weight: selected ? .semibold : .medium))
+                                            .foregroundStyle(palette.inkPrimary)
+                                            .lineLimit(1)
+                                        if app.isRunning {
+                                            Circle()
+                                                .fill(palette.sage)
+                                                .frame(width: 5.5, height: 5.5)
+                                                .help("Currently running")
+                                        }
                                     }
+                                    Text(appSubtitle(app))
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .foregroundStyle(palette.inkTertiary)
+                                        .lineLimit(1)
                                 }
-                                Text(appSubtitle(app))
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(Color.white.opacity(0.45))
-                                    .lineLimit(1)
+
+                                Spacer()
+
+                                Text(ByteFormat.string(app.totalBytes))
+                                    .font(.system(size: 11.5, weight: selected ? .semibold : .regular, design: .monospaced))
+                                    .foregroundStyle(selected ? palette.inkPrimary : palette.inkSecondary)
                             }
-
-                            Spacer()
-
-                            Text(ByteFormat.string(app.totalBytes))
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .monospacedDigit()
-                                .foregroundStyle(selected ? theme.accent : Color.white.opacity(0.75))
+                            .padding(.leading, 14)
+                            .padding(.trailing, 18)
+                            .padding(.vertical, 9)
                         }
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 8)
-                        .glassRowSurface(cornerRadius: 12, isHighlighted: selected, accent: theme.accent)
+                        .studioLedgerRow(palette: palette, isSelected: selected)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+
+                    Rectangle().fill(palette.hairline).frame(height: 0.75)
                 }
             }
-            .padding(.trailing, 4)
         }
-        .padding(14)
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous), tint: theme.accent, fillOpacity: 0.20, elevated: true)
     }
 
     private func appSubtitle(_ app: InstalledAppItem) -> String {
@@ -308,64 +310,63 @@ struct AppsManagerView: View {
         return "v\(app.version) · \(supportText)"
     }
 
+    // MARK: - Application Detail Inspector
+
     private var appDetailPanel: some View {
-        VStack(alignment: .leading, spacing: 13) {
+        VStack(alignment: .leading, spacing: 14) {
             if let app = vm.apps.selectedApp {
                 HStack(spacing: 14) {
                     Image(nsImage: vm.apps.icon(for: app.path))
                         .resizable()
-                        .frame(width: 52, height: 52)
-                        .shadow(color: Color.black.opacity(0.35), radius: 8, y: 3)
+                        .frame(width: 48, height: 48)
 
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 7) {
                             Text(app.name)
-                                .font(.system(size: 20, design: .serif))
-                                .foregroundStyle(Color.white)
+                                .font(.system(size: 24, design: .serif))
+                                .foregroundStyle(palette.inkPrimary)
                                 .lineLimit(1)
                             if app.isRunning {
-                                badge("RUNNING", color: LusterSemantic.emerald)
+                                StudioStampBadge(text: "RUNNING", tint: palette.sage)
                             }
                             if app.isAppleBundle && !app.isSystemProtected {
-                                badge("APPLE", color: LusterSemantic.sky)
+                                StudioStampBadge(text: "APPLE", tint: palette.slate)
                             }
                         }
-                        HStack(spacing: 6) {
-                            if !app.bundleID.isEmpty {
-                                Button {
-                                    NSPasteboard.general.clearContents()
-                                    NSPasteboard.general.setString(app.bundleID, forType: .string)
-                                    copiedBundleID = app.bundleID
-                                    Task {
-                                        try? await Task.sleep(for: .seconds(1.5))
-                                        if copiedBundleID == app.bundleID { copiedBundleID = nil }
-                                    }
-                                } label: {
-                                    HStack(spacing: 4) {
-                                        Text(copiedBundleID == app.bundleID ? "Copied Bundle ID" : app.bundleID)
-                                            .font(.system(size: 10, design: .monospaced))
-                                            .foregroundStyle(copiedBundleID == app.bundleID ? LusterSemantic.emerald : Color.white.opacity(0.54))
-                                            .lineLimit(1)
-                                            .truncationMode(.middle)
-                                        Image(systemName: copiedBundleID == app.bundleID ? "checkmark" : "doc.on.doc")
-                                            .font(.system(size: 8.5))
-                                            .foregroundStyle(copiedBundleID == app.bundleID ? LusterSemantic.emerald : Color.white.opacity(0.38))
-                                    }
+                        if !app.bundleID.isEmpty {
+                            Button {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(app.bundleID, forType: .string)
+                                copiedBundleID = app.bundleID
+                                Task {
+                                    try? await Task.sleep(for: .seconds(1.5))
+                                    if copiedBundleID == app.bundleID { copiedBundleID = nil }
                                 }
-                                .buttonStyle(.plain)
-                                .help("Click to copy bundle identifier")
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(copiedBundleID == app.bundleID ? "Copied Bundle ID" : app.bundleID)
+                                        .font(.system(size: 10.5, design: .monospaced))
+                                        .foregroundStyle(copiedBundleID == app.bundleID ? palette.sage : palette.inkSecondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    Image(systemName: copiedBundleID == app.bundleID ? "checkmark" : "doc.on.doc")
+                                        .font(.system(size: 8.5))
+                                        .foregroundStyle(copiedBundleID == app.bundleID ? palette.sage : palette.inkTertiary)
+                                }
                             }
+                            .buttonStyle(.plain)
+                            .help("Click to copy bundle identifier")
+                        }
+                        HStack(spacing: 6) {
                             if !app.version.isEmpty {
-                                Text("· v\(app.version)")
+                                Text("v\(app.version)")
                                     .font(.system(size: 10, design: .monospaced))
-                                    .foregroundStyle(Color.white.opacity(0.45))
-                                    .fixedSize()
+                                    .foregroundStyle(palette.inkTertiary)
                             }
                             if let mod = app.lastModified {
                                 Text("· \(mod.formatted(date: .abbreviated, time: .omitted))")
                                     .font(.system(size: 10))
-                                    .foregroundStyle(Color.white.opacity(0.40))
-                                    .fixedSize()
+                                    .foregroundStyle(palette.inkTertiary)
                             }
                         }
                     }
@@ -374,136 +375,108 @@ struct AppsManagerView: View {
 
                     VStack(alignment: .trailing, spacing: 2) {
                         Text(ByteFormat.string(app.totalBytes))
-                            .font(.system(size: 21, weight: .ultraLight))
+                            .font(.system(size: 24, design: .serif))
                             .monospacedDigit()
-                            .foregroundStyle(theme.accent)
+                            .foregroundStyle(palette.inkPrimary)
                         Text(app.parentLocation)
                             .font(.system(size: 10, design: .monospaced))
-                            .foregroundStyle(Color.white.opacity(0.44))
+                            .foregroundStyle(palette.inkTertiary)
                     }
                 }
 
-                // Bundle vs. Library Data Visual Storage Split Bar
+                // Bundle vs. Library Data Drafting Split Ruler
                 if app.totalBytes > 0 {
                     let bundleShare = Double(app.bundleSizeBytes) / Double(max(1, app.totalBytes))
                     let dataShare = Double(app.supportBytes) / Double(max(1, app.totalBytes))
 
                     VStack(alignment: .leading, spacing: 6) {
-                        GeometryReader { g in
-                            let w = max(1, g.size.width)
-                            HStack(spacing: app.supportBytes > 0 ? 2.5 : 0) {
-                                Capsule()
-                                    .fill(theme.accent)
-                                    .frame(width: max(6, w * CGFloat(bundleShare)))
-                                if app.supportBytes > 0 {
-                                    Capsule()
-                                        .fill(LusterSemantic.amber)
-                                        .frame(width: max(6, w * CGFloat(dataShare) - 2.5))
-                                }
-                            }
-                        }
-                        .frame(height: 5.5)
+                        DraftingRulerMeter(
+                            segments: [
+                                .init(id: "bundle", fraction: bundleShare, color: palette.slate),
+                                .init(id: "data", fraction: dataShare, color: palette.amber)
+                            ],
+                            palette: palette,
+                            tickCount: 40
+                        )
 
-                        HStack(spacing: 14) {
+                        HStack(spacing: 16) {
                             HStack(spacing: 5) {
-                                Circle().fill(theme.accent).frame(width: 6, height: 6)
+                                Rectangle().fill(palette.slate).frame(width: 8, height: 8)
                                 Text("App Bundle \(ByteFormat.string(app.bundleSizeBytes)) (\(Int((bundleShare * 100).rounded()))%)")
-                                    .font(.system(size: 10))
-                                    .monospacedDigit()
-                                    .foregroundStyle(Color.white.opacity(0.62))
+                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .foregroundStyle(palette.inkSecondary)
                             }
                             HStack(spacing: 5) {
-                                Circle().fill(LusterSemantic.amber).frame(width: 6, height: 6)
+                                Rectangle().fill(palette.amber).frame(width: 8, height: 8)
                                 Text("Library Data \(ByteFormat.string(app.supportBytes)) (\(Int((dataShare * 100).rounded()))%)")
-                                    .font(.system(size: 10))
-                                    .monospacedDigit()
-                                    .foregroundStyle(app.supportBytes > 0 ? LusterSemantic.amber : Color.white.opacity(0.42))
+                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .foregroundStyle(app.supportBytes > 0 ? palette.amber : palette.inkTertiary)
                             }
                             Spacer()
                         }
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(Color.white.opacity(0.035))
-                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.06), lineWidth: 0.7))
-                    )
                 }
+
+                Rectangle().fill(palette.hairline).frame(height: 1)
 
                 HStack {
                     Text("Associated Library Files (\(app.supportArtifacts.count))")
-                        .font(.system(size: 13.5, design: .serif))
-                        .foregroundStyle(Color.white)
+                        .font(.system(size: 14.5, design: .serif))
+                        .foregroundStyle(palette.inkPrimary)
                     Spacer()
                     Toggle("Include Selected in Uninstall", isOn: $includeSupportOnUninstall)
                         .toggleStyle(.switch)
                         .controlSize(.small)
                         .font(.system(size: 11))
-                        .foregroundStyle(Color.white.opacity(0.70))
-                        .tint(theme.accent)
+                        .foregroundStyle(palette.inkSecondary)
+                        .tint(palette.sage)
                 }
 
                 if app.supportArtifacts.isEmpty {
                     Text("No extra caches, containers, preferences, or Application Support folders detected for this app.")
-                        .font(.system(size: 12, design: .serif))
+                        .font(.system(size: 12.5, design: .serif))
                         .italic()
-                        .foregroundStyle(Color.white.opacity(0.46))
+                        .foregroundStyle(palette.inkTertiary)
                         .padding(.vertical, 20)
                 } else {
                     ScrollView {
-                        LazyVStack(spacing: 6) {
+                        LazyVStack(spacing: 0) {
                             ForEach(app.supportArtifacts) { art in
                                 HStack(spacing: 10) {
-                                    Button {
+                                    StudioCheckbox(
+                                        state: (includeSupportOnUninstall && art.isSelected) ? .checked : .unchecked,
+                                        palette: palette
+                                    ) {
                                         vm.apps.toggleArtifactSelection(appID: app.id, artifactID: art.id)
-                                    } label: {
-                                        Image(systemName: art.isSelected ? "checkmark.square.fill" : "square")
-                                            .font(.system(size: 13))
-                                            .foregroundStyle(
-                                                includeSupportOnUninstall && art.isSelected
-                                                    ? theme.accent
-                                                    : Color.white.opacity(0.28)
-                                            )
                                     }
-                                    .buttonStyle(.plain)
 
-                                    Image(systemName: "doc.badge.gearshape")
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(LusterSemantic.amber)
-                                    VStack(alignment: .leading, spacing: 1) {
+                                    VStack(alignment: .leading, spacing: 1.5) {
                                         Text(art.label)
-                                            .font(.system(size: 11.5, weight: .medium))
-                                            .foregroundStyle(Color.white.opacity(0.90))
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundStyle(palette.inkPrimary)
                                         Text(ByteFormat.abbreviateHome(art.path))
-                                            .font(.system(size: 9.5, design: .monospaced))
-                                            .foregroundStyle(Color.white.opacity(0.40))
+                                            .font(.system(size: 10, design: .monospaced))
+                                            .foregroundStyle(palette.inkTertiary)
                                             .lineLimit(1)
                                             .truncationMode(.middle)
                                     }
                                     Spacer()
                                     Text(ByteFormat.string(art.sizeBytes))
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .monospacedDigit()
-                                        .foregroundStyle(Color.white.opacity(0.78))
-                                    Button {
-                                        vm.revealInFinder(art.path)
-                                    } label: {
+                                        .font(.system(size: 11.5, design: .monospaced))
+                                        .foregroundStyle(palette.inkSecondary)
+                                    Button { vm.revealInFinder(art.path) } label: {
                                         Image(systemName: "folder")
                                             .font(.system(size: 10.5))
-                                            .foregroundStyle(Color.white.opacity(0.55))
+                                            .foregroundStyle(palette.inkTertiary)
                                             .frame(width: 22, height: 22)
-                                            .background(Circle().fill(Color.white.opacity(0.06)))
                                     }
                                     .buttonStyle(.plain)
                                     .help("Reveal in Finder")
                                 }
-                                .padding(.horizontal, 11)
-                                .padding(.vertical, 7.5)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                        .fill(Color.white.opacity(0.04))
-                                )
+                                .padding(.vertical, 8)
+                                .studioLedgerRow(palette: palette)
+
+                                Rectangle().fill(palette.hairline).frame(height: 0.75)
                             }
                         }
                     }
@@ -511,21 +484,23 @@ struct AppsManagerView: View {
 
                 Spacer(minLength: 4)
 
-                // Footer Action Bar: Reveal + Quit App + Reset Data (Keep App) + Clean Uninstall
-                HStack(spacing: 8) {
-                    Button {
-                        vm.revealInFinder(app.path)
-                    } label: {
-                        Label("Finder", systemImage: "folder")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(Color.white.opacity(0.86))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .liquidGlass(in: Capsule(), tint: .white, fillOpacity: 0.14)
-                    }
-                    .buttonStyle(LusterTactileButtonStyle())
+                Rectangle().fill(palette.hairline).frame(height: 1)
 
-                    Spacer()
+                // Footer Action Bar
+                HStack(spacing: 7) {
+                    Button { vm.revealInFinder(app.path) } label: {
+                        Label("Finder", systemImage: "folder")
+                            .font(.system(size: 11, weight: .medium))
+                            .lineLimit(1)
+                            .foregroundStyle(palette.inkPrimary)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 7)
+                            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(palette.hairlineStrong, lineWidth: 0.85))
+                    }
+                    .buttonStyle(StudioTactileButtonStyle())
+                    .fixedSize()
+
+                    Spacer(minLength: 4)
 
                     if app.isRunning && !app.isSystemProtected {
                         Button {
@@ -537,51 +512,53 @@ struct AppsManagerView: View {
                                 }
                             }
                         } label: {
-                            Label("Quit App", systemImage: "power")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(LusterSemantic.amber)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
-                                .liquidGlass(in: Capsule(), tint: LusterSemantic.amber, fillOpacity: 0.18)
+                            Label("Quit", systemImage: "power")
+                                .font(.system(size: 11, weight: .semibold))
+                                .lineLimit(1)
+                                .foregroundStyle(palette.amber)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 7)
+                                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(palette.amber.opacity(0.55), lineWidth: 0.9))
                         }
-                        .buttonStyle(LusterTactileButtonStyle())
+                        .buttonStyle(StudioTactileButtonStyle())
+                        .fixedSize()
                     }
 
                     if !app.selectedSupportArtifacts.isEmpty {
-                        Button {
-                            appToResetData = app
-                        } label: {
+                        Button { appToResetData = app } label: {
                             Label("Reset Data", systemImage: "arrow.counterclockwise")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(Color.white.opacity(app.isRunning ? 0.40 : 0.90))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
-                                .liquidGlass(in: Capsule(), tint: LusterSemantic.amber, fillOpacity: 0.16)
+                                .font(.system(size: 11, weight: .medium))
+                                .lineLimit(1)
+                                .foregroundStyle(app.isRunning ? palette.inkTertiary : palette.inkPrimary)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 7)
+                                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(palette.hairlineStrong, lineWidth: 0.85))
                         }
-                        .buttonStyle(LusterTactileButtonStyle())
+                        .buttonStyle(StudioTactileButtonStyle())
+                        .fixedSize()
                         .disabled(app.isRunning)
                         .help(app.isRunning ? "Quit \(app.name) before resetting its Library data" : "Trash selected Library data while keeping \(app.name).app installed")
                     }
 
                     if app.isSystemProtected {
                         Text("Protected System App")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(Color.white.opacity(0.45))
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(palette.inkTertiary)
                     } else {
-                        Button {
-                            appToUninstall = app
-                        } label: {
-                            Label("Uninstall to Trash", systemImage: "trash")
-                                .font(.system(size: 11.5, weight: .semibold))
+                        Button { appToUninstall = app } label: {
+                            Label("Uninstall", systemImage: "trash")
+                                .font(.system(size: 11, weight: .semibold))
+                                .lineLimit(1)
                                 .foregroundStyle(Color.white)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 8)
+                                .padding(.horizontal, 13)
+                                .padding(.vertical, 7)
                                 .background(
-                                    Capsule()
-                                        .fill(LusterSemantic.coral.opacity(app.isRunning ? 0.35 : 0.88))
+                                    RoundedRectangle(cornerRadius: 5)
+                                        .fill(palette.terracotta.opacity(app.isRunning ? 0.35 : 0.94))
                                 )
                         }
-                        .buttonStyle(LusterTactileButtonStyle())
+                        .buttonStyle(StudioTactileButtonStyle())
+                        .fixedSize()
                         .disabled(app.isRunning)
                         .help(app.isRunning ? "Quit \(app.name) first before moving it to Trash" : "Move app & selected support files to Trash")
                     }
@@ -589,72 +566,62 @@ struct AppsManagerView: View {
             } else {
                 Spacer()
                 Text("Select an application to inspect its bundle, containers, and Library leftovers.")
-                    .font(.system(size: 13, design: .serif))
+                    .font(.system(size: 13.5, design: .serif))
                     .italic()
-                    .foregroundStyle(Color.white.opacity(0.5))
+                    .foregroundStyle(palette.inkTertiary)
                     .frame(maxWidth: .infinity)
                 Spacer()
             }
         }
-        .padding(20)
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous), tint: theme.secondaryAccent, fillOpacity: 0.20, elevated: true)
+        .padding(.horizontal, 26)
+        .padding(.vertical, 20)
     }
 
-    // MARK: - Orphaned Leftovers Panel
+    // MARK: - Orphaned Leftovers Ledger
 
     private var leftoversPanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Orphaned App Leftovers")
-                        .font(.system(size: 16, design: .serif))
-                        .foregroundStyle(Color.white)
+                        .font(.system(size: 18, design: .serif))
+                        .foregroundStyle(palette.inkPrimary)
                     Text("Third-party ~/Library data folders that no longer match any installed app")
                         .font(.system(size: 11))
-                        .foregroundStyle(Color.white.opacity(0.48))
+                        .foregroundStyle(palette.inkSecondary)
                 }
                 Spacer()
                 if vm.apps.orphanedTotalBytes > 0 {
-                    Text(ByteFormat.string(vm.apps.orphanedTotalBytes) + " detected")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(LusterSemantic.amber)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(Capsule().fill(LusterSemantic.amber.opacity(0.14)))
+                    StudioStampBadge(text: "\(ByteFormat.string(vm.apps.orphanedTotalBytes)) DETECTED", tint: palette.amber)
                 }
             }
+
+            Rectangle().fill(palette.hairline).frame(height: 0.85)
 
             if vm.apps.orphanedLeftovers.isEmpty {
                 Spacer()
                 Text("No orphaned app leftovers detected in ~/Library.")
-                    .font(.system(size: 13, design: .serif))
+                    .font(.system(size: 13.5, design: .serif))
                     .italic()
-                    .foregroundStyle(Color.white.opacity(0.55))
+                    .foregroundStyle(palette.inkTertiary)
                     .frame(maxWidth: .infinity)
                 Spacer()
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 7) {
+                    LazyVStack(spacing: 0) {
                         ForEach(vm.apps.orphanedLeftovers) { item in
                             HStack(spacing: 12) {
-                                Image(systemName: "tray.and.arrow.down")
-                                    .font(.system(size: 14))
-                                    .foregroundStyle(LusterSemantic.amber)
-                                    .frame(width: 28, height: 28)
-                                    .background(RoundedRectangle(cornerRadius: 8).fill(LusterSemantic.amber.opacity(0.14)))
-
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
                                         Text(item.bundleID)
-                                            .font(.system(size: 12, weight: .semibold))
-                                            .foregroundStyle(Color.white.opacity(0.92))
+                                            .font(.system(size: 12.5, weight: .medium))
+                                            .foregroundStyle(palette.inkPrimary)
                                             .lineLimit(1)
-                                        badge(item.kind.uppercased(), color: LusterSemantic.sky)
+                                        StudioStampBadge(text: item.kind.uppercased(), tint: palette.slate)
                                     }
                                     Text(ByteFormat.abbreviateHome(item.path))
                                         .font(.system(size: 10, design: .monospaced))
-                                        .foregroundStyle(Color.white.opacity(0.42))
+                                        .foregroundStyle(palette.inkTertiary)
                                         .lineLimit(1)
                                         .truncationMode(.middle)
                                 }
@@ -662,110 +629,85 @@ struct AppsManagerView: View {
                                 Spacer()
 
                                 Text(ByteFormat.string(item.sizeBytes))
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .monospacedDigit()
-                                    .foregroundStyle(Color.white.opacity(0.86))
+                                    .font(.system(size: 12, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(palette.inkPrimary)
 
-                                Button {
-                                    vm.excludeFromScans(path: item.path, name: item.bundleID)
-                                } label: {
-                                    Image(systemName: "eye.slash")
-                                        .font(.system(size: 10.5))
-                                        .foregroundStyle(Color.white.opacity(0.55))
-                                        .frame(width: 26, height: 26)
-                                        .background(Circle().fill(Color.white.opacity(0.06)))
+                                HStack(spacing: 4) {
+                                    Button { vm.excludeFromScans(path: item.path, name: item.bundleID) } label: {
+                                        Image(systemName: "eye.slash").font(.system(size: 10.5)).foregroundStyle(palette.inkTertiary).frame(width: 24, height: 24)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("Never Clean — exclude forever")
+                                    Button { vm.revealInFinder(item.path) } label: {
+                                        Image(systemName: "folder").font(.system(size: 10.5)).foregroundStyle(palette.inkTertiary).frame(width: 24, height: 24)
+                                    }
+                                    .buttonStyle(.plain)
+                                    Button { leftoverToTrash = item } label: {
+                                        Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(palette.terracotta).frame(width: 24, height: 24)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
-                                .help("Never Clean — exclude from leftovers scan")
-
-                                Button {
-                                    vm.revealInFinder(item.path)
-                                } label: {
-                                    Image(systemName: "folder")
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(Color.white.opacity(0.65))
-                                        .frame(width: 26, height: 26)
-                                        .background(Circle().fill(Color.white.opacity(0.07)))
-                                }
-                                .buttonStyle(.plain)
-                                .help("Reveal in Finder")
-
-                                Button {
-                                    leftoverToTrash = item
-                                } label: {
-                                    Image(systemName: "trash")
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(LusterSemantic.coral)
-                                        .frame(width: 26, height: 26)
-                                        .background(Circle().fill(LusterSemantic.coral.opacity(0.14)))
-                                }
-                                .buttonStyle(.plain)
-                                .help("Move leftover to Trash…")
                             }
-                            .padding(.horizontal, 14)
                             .padding(.vertical, 10)
-                            .glassRowSurface(cornerRadius: 13, accent: LusterSemantic.amber)
+                            .studioLedgerRow(palette: palette)
+
+                            Rectangle().fill(palette.hairline).frame(height: 0.75)
                         }
                     }
                 }
             }
         }
-        .padding(18)
+        .padding(.horizontal, 28)
+        .padding(.vertical, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous), tint: theme.secondaryAccent, fillOpacity: 0.20, elevated: true)
     }
 
-    // MARK: - Launch Agents Panel
+    // MARK: - Launch Agents Ledger
 
     private var launchAgentsPanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("User Launch Agents")
-                        .font(.system(size: 16, design: .serif))
-                        .foregroundStyle(Color.white)
-                    Text("Toggle or safely unload background startup items in ~/Library/LaunchAgents")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Color.white.opacity(0.48))
-                }
-                Spacer()
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("User Launch Agents")
+                    .font(.system(size: 18, design: .serif))
+                    .foregroundStyle(palette.inkPrimary)
+                Text("Toggle or safely unload background startup items in ~/Library/LaunchAgents")
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.inkSecondary)
             }
+
+            Rectangle().fill(palette.hairline).frame(height: 0.85)
 
             if vm.apps.launchAgents.isEmpty {
                 Spacer()
                 Text("No user Launch Agents found — your login startup is completely clean.")
-                    .font(.system(size: 13, design: .serif))
+                    .font(.system(size: 13.5, design: .serif))
                     .italic()
-                    .foregroundStyle(Color.white.opacity(0.55))
+                    .foregroundStyle(palette.inkTertiary)
                     .frame(maxWidth: .infinity)
                 Spacer()
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 7) {
+                    LazyVStack(spacing: 0) {
                         ForEach(vm.apps.launchAgents) { agent in
                             HStack(spacing: 12) {
-                                Image(systemName: agent.isDisabled ? "pause.circle" : (agent.runAtLoad ? "bolt.circle.fill" : "clock.circle"))
-                                    .font(.system(size: 16))
-                                    .foregroundStyle(agent.isDisabled ? Color.white.opacity(0.32) : (agent.runAtLoad ? LusterSemantic.amber : theme.accent))
-
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
                                         Text(agent.label)
-                                            .font(.system(size: 12.5, weight: .semibold))
-                                            .foregroundStyle(Color.white.opacity(agent.isDisabled ? 0.50 : 0.92))
+                                            .font(.system(size: 12.5, weight: .medium))
+                                            .foregroundStyle(agent.isDisabled ? palette.inkTertiary : palette.inkPrimary)
                                             .lineLimit(1)
                                         if agent.isDisabled {
-                                            badge("DISABLED", color: Color.white.opacity(0.55))
+                                            StudioStampBadge(text: "DISABLED", tint: palette.inkTertiary)
                                         } else if agent.isLoaded {
-                                            badge("LOADED", color: LusterSemantic.emerald)
+                                            StudioStampBadge(text: "LOADED", tint: palette.sage)
                                         }
                                         if agent.runAtLoad && !agent.isDisabled {
-                                            badge("RUNS AT LOGIN", color: LusterSemantic.amber)
+                                            StudioStampBadge(text: "RUNS AT LOGIN", tint: palette.amber)
                                         }
                                     }
                                     Text(agent.program)
                                         .font(.system(size: 10, design: .monospaced))
-                                        .foregroundStyle(Color.white.opacity(0.45))
+                                        .foregroundStyle(palette.inkTertiary)
                                         .lineLimit(1)
                                         .truncationMode(.middle)
                                 }
@@ -774,60 +716,35 @@ struct AppsManagerView: View {
 
                                 Toggle("", isOn: Binding(
                                     get: { !agent.isDisabled },
-                                    set: { _ in
-                                        Task { await vm.toggleLaunchAgent(agent) }
-                                    }
+                                    set: { _ in Task { await vm.toggleLaunchAgent(agent) } }
                                 ))
                                 .labelsHidden()
                                 .toggleStyle(.switch)
                                 .controlSize(.small)
-                                .tint(theme.accent)
-                                .help(agent.isDisabled ? "Enable & load Launch Agent" : "Disable & unload Launch Agent")
+                                .tint(palette.sage)
 
-                                Button {
-                                    vm.revealInFinder(agent.path)
-                                } label: {
-                                    Image(systemName: "folder")
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(Color.white.opacity(0.65))
-                                        .frame(width: 26, height: 26)
-                                        .background(Circle().fill(Color.white.opacity(0.07)))
+                                Button { vm.revealInFinder(agent.path) } label: {
+                                    Image(systemName: "folder").font(.system(size: 10.5)).foregroundStyle(palette.inkTertiary).frame(width: 24, height: 24)
                                 }
                                 .buttonStyle(.plain)
-                                .help("Reveal plist in Finder")
 
-                                Button {
-                                    agentToTrash = agent
-                                } label: {
-                                    Image(systemName: "trash")
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(LusterSemantic.coral)
-                                        .frame(width: 26, height: 26)
-                                        .background(Circle().fill(LusterSemantic.coral.opacity(0.14)))
+                                Button { agentToTrash = agent } label: {
+                                    Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(palette.terracotta).frame(width: 24, height: 24)
                                 }
                                 .buttonStyle(.plain)
-                                .help("Unload & move Launch Agent plist to Trash…")
+                                .help("Unload & move Launch Agent to Trash…")
                             }
-                            .padding(.horizontal, 14)
                             .padding(.vertical, 10)
-                            .glassRowSurface(cornerRadius: 13, accent: theme.accent)
+                            .studioLedgerRow(palette: palette)
+
+                            Rectangle().fill(palette.hairline).frame(height: 0.75)
                         }
                     }
                 }
             }
         }
-        .padding(18)
+        .padding(.horizontal, 28)
+        .padding(.vertical, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous), tint: theme.accent, fillOpacity: 0.20, elevated: true)
-    }
-
-    private func badge(_ text: String, color: Color) -> some View {
-        Text(text)
-            .font(.system(size: 8.5, weight: .bold))
-            .tracking(0.8)
-            .foregroundStyle(color)
-            .padding(.horizontal, 6.5)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(color.opacity(0.16)))
     }
 }

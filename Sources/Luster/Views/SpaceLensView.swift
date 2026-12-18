@@ -1,28 +1,17 @@
 import LusterCore
 import SwiftUI
 
-/// Interactive Storage Map (List & Squarified Liquid Glass Treemap), Clickable Breadcrumbs,
-/// Treemap Hover Inspector, File-Type Icons, Quick Look Previews, & Exact Duplicate Finder.
+/// Space Lens in Paper & Blackboard style: clean editorial header, architectural paper-cut / chalk-block
+/// Squarified Treemap, flat hairline-ruled Storage Map, Large Files (>50 MB) ledger, and Exact SHA-256 Duplicates.
 struct SpaceLensView: View {
     let vm: LusterViewModel
+    let palette: StudioPalette
 
     @State private var nodeToTrash: SpaceNode?
     @State private var confirmTrashDuplicates = false
     @State private var hoveredTile: TreemapTile?
     @State private var filterText: String = ""
     @FocusState private var isListFocused: Bool
-    @Namespace private var modePillNamespace
-
-    private var theme: LusterThemeID { vm.prefs.themeID }
-
-    private let palette: [Color] = [
-        Color(red: 63.0 / 255.0, green: 242.0 / 255.0, blue: 1.0),
-        Color(red: 1.0, green: 180.0 / 255.0, blue: 94.0 / 255.0),
-        Color(red: 0.65, green: 0.56, blue: 1.0),
-        Color(red: 0.34, green: 0.88, blue: 0.68),
-        Color(red: 1.0, green: 0.48, blue: 0.68),
-        Color(red: 0.48, green: 0.74, blue: 1.0)
-    ]
 
     private var filteredNodes: [SpaceNode] {
         let q = filterText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -31,13 +20,18 @@ struct SpaceLensView: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            topToolbar
+        VStack(spacing: 0) {
+            topHeaderBar
+                .padding(.horizontal, 28)
+                .padding(.top, 24)
+                .padding(.bottom, 14)
+
+            Rectangle().fill(palette.hairline).frame(height: 1)
 
             if vm.spaceLens.displayMode == .duplicates {
                 duplicatesStudioView
             } else {
-                HStack(spacing: 14) {
+                HStack(spacing: 0) {
                     if vm.spaceLens.displayMode == .treemap {
                         treemapPanel
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -46,8 +40,10 @@ struct SpaceLensView: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
 
+                    Rectangle().fill(palette.hairline).frame(width: 1)
+
                     largeFilesPanel
-                        .frame(width: 332)
+                        .frame(width: 320)
                         .frame(maxHeight: .infinity)
                 }
             }
@@ -125,7 +121,7 @@ struct SpaceLensView: View {
         }
     }
 
-    // MARK: - Clickable Breadcrumb Builder
+    // MARK: - Breadcrumbs
 
     private struct Breadcrumb: Identifiable {
         let id: String
@@ -156,63 +152,65 @@ struct SpaceLensView: View {
                 crumbs.append(Breadcrumb(id: running.path, title: String(comp), url: running))
             }
         }
-
-        if crumbs.count > 4 {
-            return Array(crumbs.suffix(4))
-        }
-        return crumbs
+        return crumbs.count > 4 ? Array(crumbs.suffix(4)) : crumbs
     }
 
-    // MARK: - Top Toolbar with Clickable Breadcrumbs & Sliding Mode Switcher
+    // MARK: - Top Header Bar
 
-    private var topToolbar: some View {
+    private var topHeaderBar: some View {
         let activeURL = vm.spaceLens.displayMode == .duplicates ? vm.spaceLens.duplicateRootURL : vm.spaceLens.currentURL
         let crumbs = breadcrumbs(for: activeURL)
 
-        return HStack(spacing: 8) {
+        let modeBinding = Binding<SpaceLensDisplayMode>(
+            get: { vm.spaceLens.displayMode },
+            set: { newMode in
+                vm.spaceLens.displayMode = newMode
+                if newMode == .duplicates && !vm.spaceLens.hasScannedDuplicates && !vm.spaceLens.isScanningDuplicates {
+                    Task { await vm.spaceLens.scanDuplicates() }
+                }
+            }
+        )
+
+        return HStack(alignment: .center, spacing: 10) {
             if vm.spaceLens.displayMode != .duplicates && (!vm.spaceLens.backStack.isEmpty || !vm.spaceLens.forwardStack.isEmpty) {
-                HStack(spacing: 3) {
-                    Button {
-                        Task { await vm.navigateSpaceLensBack() }
-                    } label: {
+                HStack(spacing: 0) {
+                    Button { Task { await vm.navigateSpaceLensBack() } } label: {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(vm.spaceLens.backStack.isEmpty ? Color.white.opacity(0.28) : Color.white.opacity(0.92))
+                            .foregroundStyle(vm.spaceLens.backStack.isEmpty ? palette.inkTertiary : palette.inkPrimary)
                             .frame(width: 24, height: 24)
                     }
                     .buttonStyle(.plain)
                     .disabled(vm.spaceLens.backStack.isEmpty)
                     .help("Back (⌘[)")
 
-                    Button {
-                        Task { await vm.navigateSpaceLensForward() }
-                    } label: {
+                    Rectangle().fill(palette.hairline).frame(width: 0.75, height: 14)
+
+                    Button { Task { await vm.navigateSpaceLensForward() } } label: {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(vm.spaceLens.forwardStack.isEmpty ? Color.white.opacity(0.28) : Color.white.opacity(0.92))
+                            .foregroundStyle(vm.spaceLens.forwardStack.isEmpty ? palette.inkTertiary : palette.inkPrimary)
                             .frame(width: 24, height: 24)
                     }
                     .buttonStyle(.plain)
                     .disabled(vm.spaceLens.forwardStack.isEmpty)
                     .help("Forward (⌘])")
                 }
-                .padding(.horizontal, 4)
-                .padding(.vertical, 2)
-                .liquidGlass(in: Capsule(), tint: theme.accent, fillOpacity: 0.16)
+                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(palette.hairlineStrong, lineWidth: 0.8))
             }
 
-            // Clickable Breadcrumb Trail
             VStack(alignment: .leading, spacing: 2) {
                 Text(vm.spaceLens.displayMode == .duplicates ? "Duplicate Finder" : "Space Lens")
-                    .font(.system(size: 15, design: .serif))
-                    .foregroundStyle(Color.white)
+                    .font(.system(size: 26, design: .serif))
+                    .foregroundStyle(palette.inkPrimary)
+
                 HStack(spacing: 4) {
                     ForEach(Array(crumbs.enumerated()), id: \.element.id) { idx, crumb in
                         let isLast = idx == crumbs.count - 1
                         if idx > 0 {
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 8, weight: .semibold))
-                                .foregroundStyle(Color.white.opacity(0.32))
+                            Text("/")
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundStyle(palette.inkTertiary)
                         }
                         Button {
                             guard !isLast else { return }
@@ -223,83 +221,49 @@ struct SpaceLensView: View {
                             }
                         } label: {
                             Text(crumb.title)
-                                .font(.system(size: 10.5, weight: isLast ? .semibold : .regular))
-                                .foregroundStyle(isLast ? theme.accent : Color.white.opacity(0.58))
+                                .font(.system(size: 11, weight: isLast ? .medium : .regular, design: .monospaced))
+                                .foregroundStyle(isLast ? palette.inkPrimary : palette.inkSecondary)
                                 .lineLimit(1)
                         }
                         .buttonStyle(.plain)
                         .disabled(isLast)
                     }
+                    Text("/")
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(palette.inkTertiary)
                 }
             }
 
-            Spacer(minLength: 6)
+            Spacer(minLength: 8)
 
-            // Sliding Glass Mode Switcher: List | Treemap | Duplicates
-            HStack(spacing: 2) {
-                ForEach(SpaceLensDisplayMode.allCases) { mode in
-                    let active = vm.spaceLens.displayMode == mode
-                    Button {
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                            vm.spaceLens.displayMode = mode
-                        }
-                        if mode == .duplicates && !vm.spaceLens.hasScannedDuplicates && !vm.spaceLens.isScanningDuplicates {
-                            Task { await vm.spaceLens.scanDuplicates() }
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: mode.icon)
-                                .font(.system(size: 10, weight: .medium))
-                            Text(mode.title)
-                                .font(.system(size: 11, weight: active ? .semibold : .regular))
-                        }
-                        .foregroundStyle(active ? Color.white : Color.white.opacity(0.55))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background {
-                            if active {
-                                Capsule()
-                                    .fill(theme.accent.opacity(0.24))
-                                    .overlay(Capsule().strokeBorder(theme.accent.opacity(0.35), lineWidth: 0.65))
-                                    .matchedGeometryEffect(id: "spacelens-mode-pill", in: modePillNamespace)
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(2.5)
-            .liquidGlass(in: Capsule(), tint: theme.accent, fillOpacity: 0.16)
+            StudioSegmentedControl(
+                items: SpaceLensDisplayMode.allCases,
+                selection: modeBinding,
+                title: \.title,
+                palette: palette
+            )
 
             if vm.spaceLens.displayMode != .duplicates {
-                Button {
-                    Task { await vm.toggleSpaceLensHidden() }
-                } label: {
+                Button { Task { await vm.toggleSpaceLensHidden() } } label: {
                     Image(systemName: vm.prefs.showHiddenInSpaceLens ? "eye" : "eye.slash")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(vm.prefs.showHiddenInSpaceLens ? theme.accent : Color.white.opacity(0.65))
-                        .frame(width: 28, height: 28)
-                        .liquidGlass(
-                            in: Circle(),
-                            tint: vm.prefs.showHiddenInSpaceLens ? theme.accent : .white,
-                            fillOpacity: vm.prefs.showHiddenInSpaceLens ? 0.20 : 0.12
-                        )
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(vm.prefs.showHiddenInSpaceLens ? palette.inkPrimary : palette.inkSecondary)
+                        .frame(width: 28, height: 27)
+                        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(palette.hairlineStrong, lineWidth: 0.85))
                 }
-                .buttonStyle(LusterTactileButtonStyle())
-                .help(vm.prefs.showHiddenInSpaceLens ? "Dotfiles visible (click to hide)" : "Show hidden dotfiles (~/Library is always shown in Home)")
+                .buttonStyle(StudioTactileButtonStyle())
+                .help(vm.prefs.showHiddenInSpaceLens ? "Dotfiles visible (click to hide)" : "Show hidden dotfiles")
             }
 
-            Button {
-                vm.chooseSpaceLensFolder()
-            } label: {
-                Label("Folder", systemImage: "folder.badge.plus")
+            Button { vm.chooseSpaceLensFolder() } label: {
+                Label("Folder", systemImage: "folder")
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.88))
+                    .foregroundStyle(palette.inkPrimary)
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .liquidGlass(in: Capsule(), tint: .white, fillOpacity: 0.14)
+                    .frame(height: 27)
+                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(palette.hairlineStrong, lineWidth: 0.85))
             }
-            .buttonStyle(LusterTactileButtonStyle())
+            .buttonStyle(StudioTactileButtonStyle())
 
             Button {
                 Task {
@@ -311,266 +275,28 @@ struct SpaceLensView: View {
                 }
             } label: {
                 Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.85))
-                    .frame(width: 28, height: 28)
-                    .liquidGlass(in: Circle(), tint: theme.accent, fillOpacity: 0.16)
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.inkPrimary)
+                    .frame(width: 28, height: 27)
+                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(palette.hairlineStrong, lineWidth: 0.85))
             }
-            .buttonStyle(LusterTactileButtonStyle())
+            .buttonStyle(StudioTactileButtonStyle())
             .help("Force fresh scan from disk")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), tint: theme.accent, fillOpacity: 0.22, elevated: true)
     }
 
-    // MARK: - Normalized Ribbon
-
-    private struct RibbonSegment: Identifiable {
-        let id: String
-        let label: String
-        let bytes: Int64
-        let color: Color
-        let node: SpaceNode?
-    }
-
-    private var ribbonSegments: [RibbonSegment] {
-        let total = vm.spaceLens.totalBytes
-        guard total > 0, !vm.spaceLens.nodes.isEmpty else { return [] }
-        let top = Array(vm.spaceLens.nodes.prefix(7))
-        var segs: [RibbonSegment] = top.enumerated().map { idx, node in
-            RibbonSegment(
-                id: node.id.uuidString,
-                label: node.name,
-                bytes: node.sizeBytes,
-                color: palette[idx % palette.count].opacity(0.84),
-                node: node
-            )
-        }
-        let topSum = top.reduce(Int64(0)) { $0 + $1.sizeBytes }
-        let otherBytes = max(0, total - topSum)
-        if otherBytes > 0 {
-            segs.append(
-                RibbonSegment(
-                    id: "other-tail",
-                    label: "Other (\(vm.spaceLens.nodes.count - top.count) items)",
-                    bytes: otherBytes,
-                    color: Color.white.opacity(0.24),
-                    node: nil
-                )
-            )
-        }
-        return segs
-    }
-
-    // MARK: - List View Panel
-
-    private var folderBreakdownPanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Text("Proportional Storage Map")
-                    .font(.system(size: 14.5, design: .serif))
-                    .foregroundStyle(Color.white)
-                if vm.spaceLens.totalBytes > 0 {
-                    HStack(spacing: 5) {
-                        if vm.spaceLens.isScanning {
-                            ProgressView().controlSize(.mini)
-                        }
-                        Text(ByteFormat.string(vm.spaceLens.totalBytes))
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(theme.accent)
-                    }
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2.5)
-                    .background(Capsule().fill(theme.accent.opacity(0.14)))
-                }
-                Spacer()
-                if vm.spaceLens.nodes.count > 8 {
-                    HStack(spacing: 5) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 9.5))
-                            .foregroundStyle(Color.white.opacity(0.45))
-                        TextField("Filter…", text: $filterText)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(Color.white)
-                        if !filterText.isEmpty {
-                            Button { filterText = "" } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.system(size: 9.5))
-                                    .foregroundStyle(Color.white.opacity(0.45))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .frame(width: 132)
-                    .liquidGlass(in: Capsule(), tint: .white, fillOpacity: 0.10)
-                }
-            }
-
-            let segments = ribbonSegments
-            if !segments.isEmpty && vm.spaceLens.totalBytes > 0 {
-                GeometryReader { geo in
-                    let gap: CGFloat = 2.5
-                    let totalGaps = gap * CGFloat(max(0, segments.count - 1))
-                    let usableWidth = max(1, geo.size.width - totalGaps)
-                    let segTotal = Double(max(1, segments.reduce(0) { $0 + $1.bytes }))
-
-                    HStack(spacing: gap) {
-                        ForEach(segments) { seg in
-                            let w = max(6, usableWidth * CGFloat(Double(seg.bytes) / segTotal))
-                            Button {
-                                if let node = seg.node, node.isDirectory {
-                                    Task { await vm.scanSpaceLens(at: URL(fileURLWithPath: node.path, isDirectory: true), pushStack: true) }
-                                }
-                            } label: {
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .fill(seg.color)
-                                    .frame(width: w, height: 12)
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(seg.node?.isDirectory != true)
-                            .help("\(seg.label): \(ByteFormat.string(seg.bytes))")
-                        }
-                    }
-                    .frame(width: geo.size.width, alignment: .leading)
-                    .clipped()
-                }
-                .frame(height: 12)
-                .padding(.bottom, 2)
-            }
-
-            if vm.spaceLens.isScanning && vm.spaceLens.nodes.isEmpty {
-                scanningPlaceholder("Mapping directory sizes…")
-            } else if filteredNodes.isEmpty {
-                emptyPlaceholder(filterText.isEmpty ? "No readable files found in this folder." : "No items matching \"\(filterText)\".")
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 7) {
-                        ForEach(Array(filteredNodes.enumerated()), id: \.element.id) { idx, node in
-                            let share = vm.spaceLens.totalBytes > 0 ? Double(node.sizeBytes) / Double(vm.spaceLens.totalBytes) : 0
-                            let col = palette[idx % palette.count]
-                            let isSelected = vm.spaceLens.selectedNodeID == node.id
-                            let iconSpec = FileTypeIcon.symbol(for: node.path, isDirectory: node.isDirectory)
-
-                            HStack(spacing: 10) {
-                                Button {
-                                    vm.spaceLens.selectedNodeID = node.id
-                                    isListFocused = true
-                                    if node.isDirectory {
-                                        Task { await vm.scanSpaceLens(at: URL(fileURLWithPath: node.path, isDirectory: true), pushStack: true) }
-                                    } else {
-                                        QuickLookCoordinator.shared.preview(path: node.path)
-                                    }
-                                } label: {
-                                    HStack(spacing: 10) {
-                                        Image(systemName: iconSpec.icon)
-                                            .font(.system(size: 13))
-                                            .foregroundStyle(iconSpec.tint ?? col)
-                                            .frame(width: 24)
-
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            HStack {
-                                                Text(node.name)
-                                                    .font(.system(size: 12.5, weight: .medium))
-                                                    .foregroundStyle(Color.white.opacity(0.92))
-                                                    .lineLimit(1)
-                                                Spacer()
-                                                Text(ByteFormat.string(node.sizeBytes, approximate: node.isApproximate))
-                                                    .font(.system(size: 12, weight: .semibold))
-                                                    .monospacedDigit()
-                                                    .foregroundStyle(Color.white)
-                                                Text(String(format: "%.0f%%", share * 100))
-                                                    .font(.system(size: 10.5))
-                                                    .monospacedDigit()
-                                                    .foregroundStyle(col)
-                                                    .frame(width: 34, alignment: .trailing)
-                                            }
-
-                                            GeometryReader { g in
-                                                ZStack(alignment: .leading) {
-                                                    Capsule().fill(Color.white.opacity(0.08))
-                                                    Capsule()
-                                                        .fill(LinearGradient(colors: [col.opacity(0.75), col], startPoint: .leading, endPoint: .trailing))
-                                                        .frame(width: max(4, g.size.width * CGFloat(share)))
-                                                }
-                                            }
-                                            .frame(height: 4.5)
-                                        }
-                                    }
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-
-                                if !node.isDirectory {
-                                    Button {
-                                        QuickLookCoordinator.shared.preview(path: node.path)
-                                    } label: {
-                                        Image(systemName: "eye")
-                                            .font(.system(size: 10.5))
-                                            .foregroundStyle(Color.white.opacity(0.62))
-                                            .frame(width: 24, height: 24)
-                                            .background(Circle().fill(Color.white.opacity(0.06)))
-                                    }
-                                    .buttonStyle(.plain)
-                                    .help("Quick Look Preview (Space)")
-                                }
-
-                                Button {
-                                    vm.revealInFinder(node.path)
-                                } label: {
-                                    Image(systemName: "folder")
-                                        .font(.system(size: 10.5))
-                                        .foregroundStyle(Color.white.opacity(0.60))
-                                        .frame(width: 24, height: 24)
-                                        .background(Circle().fill(Color.white.opacity(0.06)))
-                                }
-                                .buttonStyle(.plain)
-                                .help("Reveal in Finder")
-
-                                Button {
-                                    nodeToTrash = node
-                                } label: {
-                                    Image(systemName: "trash")
-                                        .font(.system(size: 10))
-                                        .foregroundStyle(LusterSemantic.coral)
-                                        .frame(width: 24, height: 24)
-                                        .background(Circle().fill(LusterSemantic.coral.opacity(0.14)))
-                                }
-                                .buttonStyle(.plain)
-                                .help("Move to Trash… (⌘⌫)")
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8.5)
-                            .glassRowSurface(cornerRadius: 13, isHighlighted: isSelected, accent: col)
-                        }
-                    }
-                    .padding(.trailing, 4)
-                }
-            }
-        }
-        .padding(18)
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous), tint: theme.accent, fillOpacity: 0.20, elevated: true)
-    }
-
-    // MARK: - Squarified Liquid Glass Treemap + Hover Inspector Bar
+    // MARK: - Architectural Paper-Cut / Chalk-Block Treemap
 
     private var treemapPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Liquid Glass Treemap")
-                    .font(.system(size: 14.5, design: .serif))
-                    .foregroundStyle(Color.white)
-                Spacer()
-                if vm.spaceLens.totalBytes > 0 {
-                    Text(ByteFormat.string(vm.spaceLens.totalBytes) + " mapped")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(theme.accent)
+            HStack(spacing: 7) {
+                if vm.spaceLens.isScanning {
+                    ProgressView().controlSize(.mini)
                 }
+                Text(vm.spaceLens.totalBytes > 0 ? "\(ByteFormat.string(vm.spaceLens.totalBytes)) mapped" : "Mapping…")
+                    .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(palette.inkSecondary)
+                Spacer()
             }
 
             if vm.spaceLens.isScanning && vm.spaceLens.nodes.isEmpty {
@@ -586,253 +312,353 @@ struct SpaceLensView: View {
                     )
                     ZStack(alignment: .topLeading) {
                         ForEach(tiles) { tile in
-                            let insetRect = tile.rect.insetBy(dx: 2.5, dy: 2.5)
-                            if insetRect.width > 4 && insetRect.height > 4 {
-                                let tileColor = tile.isOther ? Color.white.opacity(0.45) : palette[tile.colorIndex % palette.count]
-                                let hovered = hoveredTile?.id == tile.id
-                                let iconSpec: (icon: String, tint: Color?) = tile.node.map {
-                                    FileTypeIcon.symbol(for: $0.path, isDirectory: $0.isDirectory)
-                                } ?? ("ellipsis.circle", nil)
-
-                                Button {
-                                    if let node = tile.node {
-                                        if node.isDirectory {
-                                            Task { await vm.scanSpaceLens(at: URL(fileURLWithPath: node.path, isDirectory: true), pushStack: true) }
-                                        } else {
-                                            QuickLookCoordinator.shared.preview(path: node.path)
-                                        }
-                                    }
-                                } label: {
-                                    ZStack(alignment: .topLeading) {
-                                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                            .fill(
-                                                LinearGradient(
-                                                    colors: [
-                                                        tileColor.opacity(hovered ? 0.36 : 0.22),
-                                                        tileColor.opacity(hovered ? 0.18 : 0.08)
-                                                    ],
-                                                    startPoint: .topLeading,
-                                                    endPoint: .bottomTrailing
-                                                )
-                                            )
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                                    .strokeBorder(tileColor.opacity(hovered ? 0.88 : 0.36), lineWidth: hovered ? 1.3 : 0.8)
-                                            )
-
-                                        if insetRect.width > 64 && insetRect.height > 36 {
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                HStack(spacing: 4) {
-                                                    Image(systemName: iconSpec.icon)
-                                                        .font(.system(size: 10))
-                                                        .foregroundStyle(tileColor)
-                                                    Text(tile.label)
-                                                        .font(.system(size: insetRect.width > 120 ? 12 : 10.5, weight: .semibold))
-                                                        .foregroundStyle(Color.white.opacity(0.95))
-                                                        .lineLimit(1)
-                                                }
-                                                Text(ByteFormat.string(tile.sizeBytes, approximate: tile.node?.isApproximate ?? false))
-                                                    .font(.system(size: 10.5, weight: .medium))
-                                                    .monospacedDigit()
-                                                    .foregroundStyle(Color.white.opacity(0.72))
-                                                    .lineLimit(1)
-                                            }
-                                            .padding(8)
-                                        } else if insetRect.width > 26 && insetRect.height > 22 {
-                                            Image(systemName: iconSpec.icon)
-                                                .font(.system(size: 10))
-                                                .foregroundStyle(tileColor.opacity(0.85))
-                                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                        }
-                                    }
-                                    .frame(width: insetRect.width, height: insetRect.height)
-                                }
-                                .buttonStyle(.plain)
-                                .position(x: insetRect.midX, y: insetRect.midY)
-                                .help("\(tile.label) · \(ByteFormat.string(tile.sizeBytes))")
-                                .onHover { isHover in
-                                    withAnimation(.easeOut(duration: 0.14)) {
-                                        hoveredTile = isHover ? tile : (hoveredTile?.id == tile.id ? nil : hoveredTile)
-                                    }
-                                }
-                                .contextMenu {
-                                    if let node = tile.node {
-                                        if node.isDirectory {
-                                            Button("Open Folder in Space Lens") {
-                                                Task { await vm.scanSpaceLens(at: URL(fileURLWithPath: node.path, isDirectory: true), pushStack: true) }
-                                            }
-                                        } else {
-                                            Button("Quick Look Preview") {
-                                                QuickLookCoordinator.shared.preview(path: node.path)
-                                            }
-                                        }
-                                        Button("Reveal in Finder") {
-                                            vm.revealInFinder(node.path)
-                                        }
-                                        Divider()
-                                        Button("Move to Trash…", role: .destructive) {
-                                            nodeToTrash = node
-                                        }
-                                    }
-                                }
-                            }
+                            treemapTileView(tile)
                         }
                     }
                 }
 
-                // Live Hover Inspector Footer Bar (makes even small corner tiles immediately legible!)
+                // Quiet hairline hover inspector bar
                 HStack(spacing: 8) {
                     if let tile = hoveredTile {
                         let share = vm.spaceLens.totalBytes > 0 ? (Double(tile.sizeBytes) / Double(vm.spaceLens.totalBytes)) * 100.0 : 0
-                        let tileColor = tile.isOther ? Color.white.opacity(0.6) : palette[tile.colorIndex % palette.count]
-                        Circle().fill(tileColor).frame(width: 7, height: 7)
+                        Rectangle()
+                            .fill(tile.isOther ? palette.inkTertiary : palette.treemapFill(index: tile.colorIndex))
+                            .frame(width: 8, height: 8)
+                            .overlay(Rectangle().strokeBorder(palette.hairlineStrong, lineWidth: 0.6))
                         Text(tile.label)
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Color.white)
+                            .foregroundStyle(palette.inkPrimary)
                             .lineLimit(1)
                         Text(ByteFormat.string(tile.sizeBytes, approximate: tile.node?.isApproximate ?? false))
-                            .font(.system(size: 11, weight: .medium))
-                            .monospacedDigit()
-                            .foregroundStyle(tileColor)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(palette.inkSecondary)
                         Text(String(format: "(%.1f%%)", share))
-                            .font(.system(size: 10))
-                            .monospacedDigit()
-                            .foregroundStyle(Color.white.opacity(0.50))
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(palette.inkTertiary)
                         Spacer()
-                        Text(tile.node?.isDirectory == true ? "Click to open folder" : (tile.node != nil ? "Click for Quick Look" : "Switch to List view"))
-                            .font(.system(size: 10))
-                            .foregroundStyle(Color.white.opacity(0.48))
+                        Text(tile.node?.isDirectory == true ? "Click to open" : (tile.node != nil ? "Click for Quick Look" : "Switch to List"))
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(palette.inkTertiary)
                     } else {
-                        Image(systemName: "cursorarrow.motionlines")
-                            .font(.system(size: 10))
-                            .foregroundStyle(theme.accent.opacity(0.75))
-                        Text("Hover any tile to inspect · Click folder to drill down · Right-click to Reveal or Trash")
+                        Text("Hover to inspect · Click folder to open · Right-click for actions")
                             .font(.system(size: 10.5))
-                            .foregroundStyle(Color.white.opacity(0.48))
+                            .foregroundStyle(palette.inkTertiary)
                             .lineLimit(1)
                         Spacer()
                     }
                 }
-                .padding(.horizontal, 11)
-                .padding(.vertical, 6.5)
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.white.opacity(0.045))
-                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.08), lineWidth: 0.65))
-                )
+                .padding(.top, 4)
             }
         }
-        .padding(18)
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous), tint: theme.accent, fillOpacity: 0.20, elevated: true)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 18)
     }
 
-    // MARK: - Large Files Panel (> 50 MB)
+    @ViewBuilder
+    private func treemapTileView(_ tile: TreemapTile) -> some View {
+        let insetRect = tile.rect.insetBy(dx: 3, dy: 3)
+        if insetRect.width > 4 && insetRect.height > 4 {
+            let fill = tile.isOther ? palette.surfaceSubtle : palette.treemapFill(index: tile.colorIndex)
+            let hovered = hoveredTile?.id == tile.id
+
+            Button {
+                if let node = tile.node {
+                    if node.isDirectory {
+                        Task { await vm.scanSpaceLens(at: URL(fileURLWithPath: node.path, isDirectory: true), pushStack: true) }
+                    } else {
+                        QuickLookCoordinator.shared.preview(path: node.path)
+                    }
+                }
+            } label: {
+                ZStack(alignment: .topLeading) {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(fill)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(
+                                    hovered ? palette.inkPrimary : palette.treemapBorder(index: tile.colorIndex),
+                                    lineWidth: hovered ? 1.4 : 0.8
+                                )
+                        )
+
+                    if insetRect.width > 58 && insetRect.height > 34 {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tile.label)
+                                .font(.system(size: insetRect.width > 120 ? 12.5 : 10.5, weight: .semibold))
+                                .foregroundStyle(palette.inkPrimary)
+                                .lineLimit(1)
+                            Text(ByteFormat.string(tile.sizeBytes, approximate: tile.node?.isApproximate ?? false))
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundStyle(palette.inkPrimary.opacity(0.68))
+                                .lineLimit(1)
+                        }
+                        .padding(9)
+                    }
+                }
+                .frame(width: insetRect.width, height: insetRect.height)
+            }
+            .buttonStyle(.plain)
+            .position(x: insetRect.midX, y: insetRect.midY)
+            .help("\(tile.label) · \(ByteFormat.string(tile.sizeBytes))")
+            .onHover { isHover in
+                withAnimation(.easeOut(duration: 0.12)) {
+                    hoveredTile = isHover ? tile : (hoveredTile?.id == tile.id ? nil : hoveredTile)
+                }
+            }
+            .contextMenu {
+                if let node = tile.node {
+                    if node.isDirectory {
+                        Button("Open Folder in Space Lens") {
+                            Task { await vm.scanSpaceLens(at: URL(fileURLWithPath: node.path, isDirectory: true), pushStack: true) }
+                        }
+                    } else {
+                        Button("Quick Look Preview") { QuickLookCoordinator.shared.preview(path: node.path) }
+                    }
+                    Button("Reveal in Finder") { vm.revealInFinder(node.path) }
+                    Divider()
+                    Button("Move to Trash…", role: .destructive) { nodeToTrash = node }
+                }
+            }
+        }
+    }
+
+    // MARK: - List View Panel (Flat Hairline-Ruled Storage Map)
+
+    private var folderBreakdownPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                if vm.spaceLens.isScanning {
+                    ProgressView().controlSize(.mini)
+                }
+                Text(vm.spaceLens.totalBytes > 0 ? "\(ByteFormat.string(vm.spaceLens.totalBytes)) mapped" : "Proportional Storage Map")
+                    .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(palette.inkSecondary)
+
+                Spacer()
+
+                if vm.spaceLens.nodes.count > 8 {
+                    HStack(spacing: 5) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(palette.inkTertiary)
+                        TextField("Filter…", text: $filterText)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 11))
+                            .foregroundStyle(palette.inkPrimary)
+                        if !filterText.isEmpty {
+                            Button { filterText = "" } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 9))
+                                    .foregroundStyle(palette.inkTertiary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .frame(width: 140)
+                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(palette.hairlineStrong, lineWidth: 0.8))
+                }
+            }
+
+            // Proportional drafting bar
+            if !vm.spaceLens.nodes.isEmpty && vm.spaceLens.totalBytes > 0 {
+                let top = Array(vm.spaceLens.nodes.prefix(6))
+                let denom = Double(max(1, vm.spaceLens.totalBytes))
+                let segs = top.enumerated().map { idx, n in
+                    DraftingRulerMeter.Segment(
+                        id: n.id.uuidString,
+                        fraction: Double(n.sizeBytes) / denom,
+                        color: palette.barAccent(index: idx)
+                    )
+                }
+                DraftingRulerMeter(segments: segs, palette: palette, isScanning: false, tickCount: 44)
+                    .padding(.bottom, 4)
+            }
+
+            Rectangle().fill(palette.hairline).frame(height: 0.85)
+
+            if vm.spaceLens.isScanning && vm.spaceLens.nodes.isEmpty {
+                scanningPlaceholder("Mapping directory sizes…")
+            } else if filteredNodes.isEmpty {
+                emptyPlaceholder(filterText.isEmpty ? "No readable files found in this folder." : "No items matching \"\(filterText)\".")
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(filteredNodes.enumerated()), id: \.element.id) { idx, node in
+                            spaceNodeRow(node, idx: idx)
+                            Rectangle().fill(palette.hairline).frame(height: 0.75)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 18)
+    }
+
+    private func spaceNodeRow(_ node: SpaceNode, idx: Int) -> some View {
+        let share = vm.spaceLens.totalBytes > 0 ? Double(node.sizeBytes) / Double(vm.spaceLens.totalBytes) : 0
+        let accent = palette.barAccent(index: idx)
+        let isSelected = vm.spaceLens.selectedNodeID == node.id
+        let iconSpec = FileTypeIcon.symbol(for: node.path, isDirectory: node.isDirectory, palette: palette)
+
+        return HStack(spacing: 10) {
+            Button {
+                vm.spaceLens.selectedNodeID = node.id
+                isListFocused = true
+                if node.isDirectory {
+                    Task { await vm.scanSpaceLens(at: URL(fileURLWithPath: node.path, isDirectory: true), pushStack: true) }
+                } else {
+                    QuickLookCoordinator.shared.preview(path: node.path)
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: iconSpec.icon)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(iconSpec.tint)
+                        .frame(width: 18)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(node.name)
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(palette.inkPrimary)
+                                .lineLimit(1)
+                            Spacer()
+                            Text(ByteFormat.string(node.sizeBytes, approximate: node.isApproximate))
+                                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                                .foregroundStyle(palette.inkPrimary)
+                            Text(String(format: "%.0f%%", share * 100))
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundStyle(palette.inkTertiary)
+                                .frame(width: 34, alignment: .trailing)
+                        }
+
+                        GeometryReader { g in
+                            ZStack(alignment: .leading) {
+                                Rectangle().fill(palette.hairline)
+                                Rectangle()
+                                    .fill(accent)
+                                    .frame(width: max(3, g.size.width * CGFloat(share)))
+                            }
+                        }
+                        .frame(height: 3)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            HStack(spacing: 3) {
+                if !node.isDirectory {
+                    Button { QuickLookCoordinator.shared.preview(path: node.path) } label: {
+                        Image(systemName: "eye").font(.system(size: 10.5)).foregroundStyle(palette.inkTertiary).frame(width: 22, height: 22)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Quick Look (Space)")
+                }
+                Button { vm.revealInFinder(node.path) } label: {
+                    Image(systemName: "folder").font(.system(size: 10.5)).foregroundStyle(palette.inkTertiary).frame(width: 22, height: 22)
+                }
+                .buttonStyle(.plain)
+                .help("Reveal in Finder")
+                Button { nodeToTrash = node } label: {
+                    Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(palette.terracotta).frame(width: 22, height: 22)
+                }
+                .buttonStyle(.plain)
+                .help("Move to Trash… (⌘⌫)")
+            }
+        }
+        .padding(.vertical, 9)
+        .padding(.horizontal, 6)
+        .studioLedgerRow(palette: palette, isSelected: isSelected)
+    }
+
+    // MARK: - Right Column: Ruled Large Files (>50 MB) Ledger
 
     private var largeFilesPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Large Files (>50 MB)")
-                    .font(.system(size: 14.5, design: .serif))
-                    .foregroundStyle(Color.white)
+                    .font(.system(size: 15, design: .serif))
+                    .foregroundStyle(palette.inkPrimary)
                 Spacer()
                 Text("\(vm.spaceLens.largeFiles.count)")
-                    .font(.system(size: 11, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(LusterSemantic.amber)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(LusterSemantic.amber.opacity(0.14)))
+                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(palette.inkSecondary)
             }
+
+            Rectangle().fill(palette.hairline).frame(height: 0.85)
 
             if vm.spaceLens.largeFiles.isEmpty && !vm.spaceLens.isScanning {
                 emptyPlaceholder("No individual files over 50 MB in this folder.")
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 7) {
+                    LazyVStack(spacing: 0) {
                         ForEach(vm.spaceLens.largeFiles) { file in
-                            let iconSpec = FileTypeIcon.symbol(for: file.path, isDirectory: false)
-
-                            HStack(spacing: 8) {
-                                Image(systemName: iconSpec.icon)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(iconSpec.tint ?? LusterSemantic.amber)
-                                    .frame(width: 24, height: 24)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 7)
-                                            .fill((iconSpec.tint ?? LusterSemantic.amber).opacity(0.12))
-                                    )
-
-                                VStack(alignment: .leading, spacing: 1.5) {
-                                    Text(file.name)
-                                        .font(.system(size: 11.5, weight: .medium))
-                                        .foregroundStyle(Color.white.opacity(0.92))
-                                        .lineLimit(1)
-                                    if let rel = file.relativeParent {
-                                        Text(rel)
-                                            .font(.system(size: 9.5, design: .monospaced))
-                                            .foregroundStyle(Color.white.opacity(0.38))
-                                            .lineLimit(1)
-                                            .truncationMode(.middle)
-                                    }
-                                    Text(ByteFormat.string(file.sizeBytes))
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .monospacedDigit()
-                                        .foregroundStyle(LusterSemantic.amber)
-                                }
-                                .help(ByteFormat.abbreviateHome(file.path))
-
-                                Spacer(minLength: 4)
-
-                                Button {
-                                    QuickLookCoordinator.shared.preview(path: file.path)
-                                } label: {
-                                    Image(systemName: "eye")
-                                        .font(.system(size: 10))
-                                        .foregroundStyle(Color.white.opacity(0.65))
-                                        .frame(width: 23, height: 23)
-                                        .background(Circle().fill(Color.white.opacity(0.07)))
-                                }
-                                .buttonStyle(.plain)
-                                .help("Quick Look Preview")
-
-                                Button {
-                                    vm.revealInFinder(file.path)
-                                } label: {
-                                    Image(systemName: "folder")
-                                        .font(.system(size: 10))
-                                        .foregroundStyle(Color.white.opacity(0.65))
-                                        .frame(width: 23, height: 23)
-                                        .background(Circle().fill(Color.white.opacity(0.07)))
-                                }
-                                .buttonStyle(.plain)
-                                .help("Reveal in Finder")
-
-                                Button {
-                                    nodeToTrash = file
-                                } label: {
-                                    Image(systemName: "trash")
-                                        .font(.system(size: 10))
-                                        .foregroundStyle(LusterSemantic.coral)
-                                        .frame(width: 23, height: 23)
-                                        .background(Circle().fill(LusterSemantic.coral.opacity(0.14)))
-                                }
-                                .buttonStyle(.plain)
-                                .help("Move to Trash…")
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 8)
-                            .glassRowSurface(cornerRadius: 12, accent: iconSpec.tint ?? LusterSemantic.amber)
+                            largeFileRow(file)
+                            Rectangle().fill(palette.hairline).frame(height: 0.75)
                         }
                     }
-                    .padding(.trailing, 4)
                 }
             }
         }
-        .padding(18)
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous), tint: theme.secondaryAccent, fillOpacity: 0.20, elevated: true)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 18)
     }
 
-    // MARK: - Exact Duplicate File Finder Studio
+    private func largeFileRow(_ file: SpaceNode) -> some View {
+        let iconSpec = FileTypeIcon.symbol(for: file.path, isDirectory: false, palette: palette)
+
+        return HStack(spacing: 9) {
+            Image(systemName: iconSpec.icon)
+                .font(.system(size: 13))
+                .foregroundStyle(iconSpec.tint)
+                .frame(width: 18)
+
+            VStack(alignment: .leading, spacing: 1.5) {
+                Text(file.name)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(palette.inkPrimary)
+                    .lineLimit(1)
+                if let rel = file.relativeParent {
+                    Text(rel)
+                        .font(.system(size: 9.5, design: .monospaced))
+                        .foregroundStyle(palette.inkTertiary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            .help(ByteFormat.abbreviateHome(file.path))
+
+            Spacer(minLength: 4)
+
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(ByteFormat.string(file.sizeBytes))
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(palette.inkPrimary)
+                HStack(spacing: 6) {
+                    Button { QuickLookCoordinator.shared.preview(path: file.path) } label: {
+                        Image(systemName: "eye").font(.system(size: 9.5)).foregroundStyle(palette.inkTertiary)
+                    }
+                    .buttonStyle(.plain)
+                    Button { vm.revealInFinder(file.path) } label: {
+                        Image(systemName: "folder").font(.system(size: 9.5)).foregroundStyle(palette.inkTertiary)
+                    }
+                    .buttonStyle(.plain)
+                    Button { nodeToTrash = file } label: {
+                        Image(systemName: "trash").font(.system(size: 9.5)).foregroundStyle(palette.terracotta)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(.vertical, 8.5)
+        .studioLedgerRow(palette: palette)
+    }
+
+    // MARK: - Exact Duplicate File Finder Ledger
 
     private var duplicatesStudioView: some View {
         let home = FileManager.default.homeDirectoryForCurrentUser
@@ -845,59 +671,60 @@ struct SpaceLensView: View {
         let selectedCount = vm.spaceLens.duplicatesSelectedFiles.count
         let selectedBytes = vm.spaceLens.duplicatesSelectedBytes
 
-        return VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                HStack(spacing: 5) {
-                    ForEach(quickFolders, id: \.0) { label, url in
-                        let active = vm.spaceLens.duplicateRootURL.standardizedFileURL.path == url.standardizedFileURL.path
+                HStack(spacing: 0) {
+                    ForEach(Array(quickFolders.enumerated()), id: \.element.0) { idx, pair in
+                        let active = vm.spaceLens.duplicateRootURL.standardizedFileURL.path == pair.1.standardizedFileURL.path
                         Button {
-                            Task { await vm.spaceLens.scanDuplicates(at: url) }
+                            Task { await vm.spaceLens.scanDuplicates(at: pair.1) }
                         } label: {
-                            Text(label)
+                            Text(pair.0)
                                 .font(.system(size: 11, weight: active ? .semibold : .regular))
-                                .foregroundStyle(active ? Color.white : Color.white.opacity(0.60))
-                                .padding(.horizontal, 10)
+                                .foregroundStyle(active ? palette.ctaInk : palette.inkSecondary)
+                                .padding(.horizontal, 11)
                                 .padding(.vertical, 5)
-                                .background(Capsule().fill(active ? theme.accent.opacity(0.22) : Color.white.opacity(0.05)))
+                                .background(active ? palette.ctaFill : Color.clear)
                         }
                         .buttonStyle(.plain)
+                        if idx < quickFolders.count - 1 {
+                            Rectangle().fill(palette.hairlineStrong).frame(width: 0.75)
+                        }
                     }
                 }
+                .clipShape(RoundedRectangle(cornerRadius: 5))
+                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(palette.hairlineStrong, lineWidth: 0.85))
+                .fixedSize(horizontal: true, vertical: true)
 
                 Spacer()
 
-                HStack(spacing: 2) {
-                    presetPill("Keep Oldest", active: vm.spaceLens.keepOldestDuplicates) {
+                HStack(spacing: 0) {
+                    presetTab("Keep Oldest", active: vm.spaceLens.keepOldestDuplicates) {
                         vm.spaceLens.applyDuplicatePreset(keepOldest: true)
                     }
-                    presetPill("Keep Newest", active: !vm.spaceLens.keepOldestDuplicates) {
+                    Rectangle().fill(palette.hairlineStrong).frame(width: 0.75)
+                    presetTab("Keep Newest", active: !vm.spaceLens.keepOldestDuplicates) {
                         vm.spaceLens.applyDuplicatePreset(keepOldest: false)
                     }
                 }
-                .padding(2.5)
-                .liquidGlass(in: Capsule(), tint: LusterSemantic.amber, fillOpacity: 0.14)
+                .clipShape(RoundedRectangle(cornerRadius: 5))
+                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(palette.hairlineStrong, lineWidth: 0.85))
+                .fixedSize(horizontal: true, vertical: true)
 
                 Button {
                     confirmTrashDuplicates = true
                 } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "trash")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(selectedCount > 0 ? "Trash \(ByteFormat.string(selectedBytes))" : "Nothing Selected")
-                            .font(.system(size: 11.5, weight: .semibold))
-                    }
-                    .foregroundStyle(selectedCount > 0 ? Color(red: 0.04, green: 0.06, blue: 0.10) : Color.white.opacity(0.42))
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 6.5)
-                    .background(
-                        Capsule().fill(
-                            selectedCount > 0
-                                ? LinearGradient(colors: [Color.white, theme.accent], startPoint: .topLeading, endPoint: .bottomTrailing)
-                                : LinearGradient(colors: [Color.white.opacity(0.08), Color.white.opacity(0.06)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    Text(selectedCount > 0 ? "Trash \(ByteFormat.string(selectedBytes))" : "Nothing Selected")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(selectedCount > 0 ? palette.ctaInk : palette.inkTertiary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5)
+                                .fill(selectedCount > 0 ? palette.ctaFill : palette.surfaceSubtle)
                         )
-                    )
                 }
-                .buttonStyle(LusterTactileButtonStyle())
+                .buttonStyle(StudioTactileButtonStyle())
                 .disabled(selectedCount == 0 || vm.spaceLens.isScanningDuplicates)
             }
 
@@ -908,132 +735,95 @@ struct SpaceLensView: View {
             } else {
                 HStack {
                     Text("\(ByteFormat.count(vm.spaceLens.duplicateGroups.count, singular: "duplicate set")) · \(ByteFormat.string(vm.spaceLens.duplicatesTotalReclaimableBytes)) reclaimable")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(theme.accent)
+                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(palette.amber)
                     Spacer()
-                    Text("Verified with streaming SHA-256 · Hardlinks automatically ignored")
-                        .font(.system(size: 10))
-                        .foregroundStyle(Color.white.opacity(0.42))
+                    Text("Verified with parallel CryptoKit SHA-256 · Hardlinks ignored")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(palette.inkTertiary)
                 }
 
+                Rectangle().fill(palette.hairline).frame(height: 0.85)
+
                 ScrollView {
-                    LazyVStack(spacing: 10) {
+                    LazyVStack(spacing: 0) {
                         ForEach(vm.spaceLens.duplicateGroups) { group in
-                            VStack(alignment: .leading, spacing: 6) {
+                            VStack(alignment: .leading, spacing: 4) {
                                 HStack {
-                                    Image(systemName: "doc.on.doc.fill")
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(LusterSemantic.amber)
                                     Text(group.sampleName)
                                         .font(.system(size: 12.5, weight: .semibold))
-                                        .foregroundStyle(Color.white.opacity(0.94))
+                                        .foregroundStyle(palette.inkPrimary)
                                         .lineLimit(1)
                                     Text("\(group.files.count) identical copies · \(ByteFormat.string(group.fileSizeBytes)) each")
-                                        .font(.system(size: 10.5))
-                                        .foregroundStyle(Color.white.opacity(0.50))
+                                        .font(.system(size: 10.5, design: .monospaced))
+                                        .foregroundStyle(palette.inkSecondary)
                                     Spacer()
                                     Text("Save \(ByteFormat.string(group.reclaimableBytes))")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .monospacedDigit()
-                                        .foregroundStyle(LusterSemantic.emerald)
+                                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                        .foregroundStyle(palette.sage)
                                 }
-
-                                Divider().overlay(Color.white.opacity(0.07))
+                                .padding(.top, 10)
+                                .padding(.bottom, 4)
 
                                 ForEach(group.files) { file in
-                                    HStack(spacing: 9) {
-                                        Button {
+                                    HStack(spacing: 10) {
+                                        StudioCheckbox(state: file.isSelected ? .checked : .unchecked, palette: palette) {
                                             vm.spaceLens.toggleDuplicateFile(groupID: group.id, fileID: file.id)
-                                        } label: {
-                                            Image(systemName: file.isSelected ? "checkmark.square.fill" : "square")
-                                                .font(.system(size: 13))
-                                                .foregroundStyle(file.isSelected ? theme.accent : Color.white.opacity(0.32))
                                         }
-                                        .buttonStyle(.plain)
-
                                         VStack(alignment: .leading, spacing: 1) {
                                             HStack(spacing: 6) {
                                                 Text(file.name)
                                                     .font(.system(size: 11.5, weight: .medium))
-                                                    .foregroundStyle(Color.white.opacity(0.90))
+                                                    .foregroundStyle(palette.inkPrimary)
                                                     .lineLimit(1)
                                                 if !file.isSelected {
-                                                    Text("KEEP")
-                                                        .font(.system(size: 8, weight: .bold))
-                                                        .tracking(0.8)
-                                                        .foregroundStyle(LusterSemantic.emerald)
-                                                        .padding(.horizontal, 5)
-                                                        .padding(.vertical, 1)
-                                                        .background(Capsule().fill(LusterSemantic.emerald.opacity(0.16)))
+                                                    StudioStampBadge(text: "KEEP", tint: palette.sage)
                                                 }
                                             }
                                             Text(file.relativeParent)
                                                 .font(.system(size: 9.5, design: .monospaced))
-                                                .foregroundStyle(Color.white.opacity(0.40))
+                                                .foregroundStyle(palette.inkTertiary)
                                                 .lineLimit(1)
                                                 .truncationMode(.middle)
                                         }
-
                                         Spacer()
-
                                         if let date = file.modifiedAt {
                                             Text(date.formatted(date: .abbreviated, time: .omitted))
-                                                .font(.system(size: 10))
-                                                .foregroundStyle(Color.white.opacity(0.45))
+                                                .font(.system(size: 10, design: .monospaced))
+                                                .foregroundStyle(palette.inkTertiary)
                                         }
-
-                                        Button {
-                                            QuickLookCoordinator.shared.preview(path: file.path)
-                                        } label: {
-                                            Image(systemName: "eye")
-                                                .font(.system(size: 10))
-                                                .foregroundStyle(Color.white.opacity(0.60))
-                                                .frame(width: 22, height: 22)
-                                                .background(Circle().fill(Color.white.opacity(0.06)))
+                                        Button { QuickLookCoordinator.shared.preview(path: file.path) } label: {
+                                            Image(systemName: "eye").font(.system(size: 10.5)).foregroundStyle(palette.inkTertiary).frame(width: 22, height: 22)
                                         }
                                         .buttonStyle(.plain)
-                                        .help("Quick Look Preview")
-
-                                        Button {
-                                            vm.revealInFinder(file.path)
-                                        } label: {
-                                            Image(systemName: "folder")
-                                                .font(.system(size: 10))
-                                                .foregroundStyle(Color.white.opacity(0.60))
-                                                .frame(width: 22, height: 22)
-                                                .background(Circle().fill(Color.white.opacity(0.06)))
+                                        Button { vm.revealInFinder(file.path) } label: {
+                                            Image(systemName: "folder").font(.system(size: 10.5)).foregroundStyle(palette.inkTertiary).frame(width: 22, height: 22)
                                         }
                                         .buttonStyle(.plain)
-                                        .help("Reveal in Finder")
                                     }
-                                    .padding(.vertical, 3)
+                                    .padding(.vertical, 4)
                                 }
                             }
-                            .padding(13)
-                            .background(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .fill(Color.white.opacity(0.04))
-                                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.08), lineWidth: 0.75))
-                            )
+                            .padding(.bottom, 8)
+                            Rectangle().fill(palette.hairline).frame(height: 0.85)
                         }
                     }
-                    .padding(.trailing, 4)
                 }
             }
         }
-        .padding(18)
+        .padding(.horizontal, 28)
+        .padding(.vertical, 18)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous), tint: theme.accent, fillOpacity: 0.20, elevated: true)
     }
 
-    private func presetPill(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+    private func presetTab(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 10.5, weight: active ? .semibold : .regular))
-                .foregroundStyle(active ? Color.white : Color.white.opacity(0.55))
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(active ? LusterSemantic.amber.opacity(0.24) : Color.clear))
+                .foregroundStyle(active ? palette.ctaInk : palette.inkSecondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(active ? palette.ctaFill : Color.clear)
         }
         .buttonStyle(.plain)
     }
@@ -1046,9 +836,9 @@ struct SpaceLensView: View {
                 VStack(spacing: 10) {
                     ProgressView().controlSize(.regular)
                     Text(text)
-                        .font(.system(size: 12.5, design: .serif))
+                        .font(.system(size: 13, design: .serif))
                         .italic()
-                        .foregroundStyle(Color.white.opacity(0.6))
+                        .foregroundStyle(palette.inkSecondary)
                 }
                 Spacer()
             }
@@ -1060,9 +850,9 @@ struct SpaceLensView: View {
         VStack {
             Spacer()
             Text(text)
-                .font(.system(size: 12.5, design: .serif))
+                .font(.system(size: 13, design: .serif))
                 .italic()
-                .foregroundStyle(Color.white.opacity(0.48))
+                .foregroundStyle(palette.inkTertiary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
             Spacer()

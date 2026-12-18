@@ -37,6 +37,7 @@ enum ScreenshotExporter {
         // Capture real live CPU, Network, and Disk I/O telemetry samples for Monitor view
         let tel = SystemTelemetry()
         tel.primeBaselines()
+        _ = tel.readTopProcesses(limit: 10, sortBy: .cpu) // Prime libproc CPU delta baseline
         var cpuSamples: [Double] = []
         var netSamples: [Double] = []
         var diskSamples: [Double] = []
@@ -94,21 +95,28 @@ enum ScreenshotExporter {
         window.appearance = NSAppearance(named: .darkAqua)
         window.orderBack(nil)
 
-        let shots: [(String, LusterTab, SpaceLensDisplayMode?)] = [
-            ("luster-smartcare.png", .smartCare, nil),
-            ("luster-devjunk.png", .devJunk, nil),
-            ("luster-spacelens.png", .spaceLens, .list),
-            ("luster-treemap.png", .spaceLens, .treemap),
-            ("luster-apps.png", .apps, nil),
-            ("luster-monitor.png", .monitor, nil)
+        let shots: [(String, LusterTab, SpaceLensDisplayMode?, LusterSurfaceMode)] = [
+            ("luster-smartcare.png", .smartCare, nil, .blackboard),
+            ("luster-devjunk.png", .devJunk, nil, .blackboard),
+            ("luster-spacelens.png", .spaceLens, .list, .blackboard),
+            ("luster-treemap.png", .spaceLens, .treemap, .blackboard),
+            ("luster-apps.png", .apps, nil, .blackboard),
+            ("luster-monitor.png", .monitor, nil, .blackboard),
+            ("luster-paper-smartcare.png", .smartCare, nil, .paper),
+            ("luster-paper-treemap.png", .spaceLens, .treemap, .paper)
         ]
 
-        for (filename, tab, lensMode) in shots {
+        for (filename, tab, lensMode, surface) in shots {
             vm.isShowingSettings = false
+            vm.prefs.surfaceMode = surface
             vm.selectedTab = tab
             if let lensMode {
                 vm.spaceLens.displayMode = lensMode
             }
+            window.appearance = NSAppearance(named: surface == .paper ? .aqua : .darkAqua)
+            window.backgroundColor = surface == .paper
+                ? NSColor(red: 0.969, green: 0.957, blue: 0.929, alpha: 1)
+                : NSColor(red: 0.090, green: 0.102, blue: 0.098, alpha: 1)
             let shotHost = NSHostingView(rootView: MainView(vm: vm).frame(width: size.width, height: size.height))
             shotHost.frame = NSRect(origin: .zero, size: size)
             window.contentView = shotHost
@@ -123,6 +131,6 @@ enum ScreenshotExporter {
                 }
             }
         }
-        print("Exported 6 Luster Retina screenshots to \(dir.path)")
+        print("Exported \(shots.count) Luster Retina screenshots to \(dir.path)")
     }
 }

@@ -128,8 +128,10 @@ struct LusterApp: App {
 
                 Divider()
 
-                Toggle("Translucent Desktop Glass", isOn: Bindable(vm.prefs).isTranslucentGlass)
-                    .keyboardShortcut("g", modifiers: [.command, .option])
+                Button("Switch Paper / Blackboard") {
+                    vm.prefs.toggleSurfaceMode()
+                }
+                .keyboardShortcut("t", modifiers: [.command, .option])
 
                 Toggle("Completion Chimes", isOn: Bindable(vm.prefs).soundEnabled)
                     .keyboardShortcut("m", modifiers: [.command, .option])

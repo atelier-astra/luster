@@ -5,6 +5,9 @@ import ServiceManagement
 @Observable
 @MainActor
 public final class PreferencesStore {
+    public var surfaceMode: LusterSurfaceMode = .blackboard {
+        didSet { persist() }
+    }
     public var themeID: LusterThemeID = .atelierAstra {
         didSet { persist() }
     }
@@ -68,6 +71,14 @@ public final class PreferencesStore {
             isLoading = false
         }
         refreshLaunchAtLoginStatus()
+    }
+
+    public func toggleSurfaceMode() {
+        switch surfaceMode {
+        case .blackboard: surfaceMode = .paper
+        case .paper: surfaceMode = .blackboard
+        case .system: surfaceMode = .paper
+        }
     }
 
     public func refreshLaunchAtLoginStatus() {
@@ -155,6 +166,7 @@ public final class PreferencesStore {
         guard let prefs = try? decoder.decode(LusterPreferences.self, from: data) else { return }
         isLoading = true
         defer { isLoading = false }
+        surfaceMode = prefs.surfaceMode
         themeID = prefs.themeID
         isTranslucentGlass = prefs.isTranslucentGlass
         soundEnabled = prefs.soundEnabled
@@ -173,6 +185,7 @@ public final class PreferencesStore {
     public func persist() {
         guard persistenceEnabled, !isLoading else { return }
         var prefs = LusterPreferences()
+        prefs.surfaceMode = surfaceMode
         prefs.themeID = themeID
         prefs.isTranslucentGlass = isTranslucentGlass
         prefs.soundEnabled = soundEnabled

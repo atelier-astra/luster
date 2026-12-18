@@ -1,16 +1,15 @@
 import LusterCore
 import SwiftUI
 
-/// Liquid Glass keyboard-driven Command Palette (`⌘K`) for instant navigation, scans, pruners, and themes.
+/// Keyboard-driven Command Palette (`⌘K`) in tactile Paper & Blackboard style.
 struct CommandPaletteView: View {
     let vm: LusterViewModel
+    let palette: StudioPalette
     let onDismiss: () -> Void
 
     @State private var query: String = ""
     @State private var selectedIndex: Int = 0
     @FocusState private var isQueryFocused: Bool
-
-    private var theme: LusterThemeID { vm.prefs.themeID }
 
     private struct PaletteCommand: Identifiable {
         let id: String
@@ -30,14 +29,14 @@ struct CommandPaletteView: View {
             PaletteCommand(id: "nav-lens", title: "Go to Space Lens", subtitle: "Proportional storage map", icon: "chart.pie", category: "Navigate", shortcut: "⌘2") {
                 vm.isShowingSettings = false; vm.selectedTab = .spaceLens; vm.spaceLens.displayMode = .list
             },
-            PaletteCommand(id: "nav-treemap", title: "Open Liquid Glass Treemap", subtitle: "Spatial folder map in Space Lens", icon: "square.grid.3x2", category: "Space Lens", shortcut: nil) {
+            PaletteCommand(id: "nav-treemap", title: "Open Space Lens Treemap", subtitle: "Architectural spatial folder map", icon: "square.grid.3x2", category: "Space Lens", shortcut: nil) {
                 vm.isShowingSettings = false; vm.selectedTab = .spaceLens; vm.spaceLens.displayMode = .treemap
             },
             PaletteCommand(id: "nav-dups", title: "Find Exact Duplicate Files", subtitle: "SHA-256 duplicate finder", icon: "doc.on.doc", category: "Space Lens", shortcut: nil) {
                 vm.isShowingSettings = false; vm.selectedTab = .spaceLens; vm.spaceLens.displayMode = .duplicates
                 if !vm.spaceLens.hasScannedDuplicates { Task { await vm.spaceLens.scanDuplicates() } }
             },
-            PaletteCommand(id: "nav-dev", title: "Go to Developer Junk", subtitle: "Build caches, SDKs & toolchain pruners", icon: "hammer", category: "Navigate", shortcut: "⌘3") {
+            PaletteCommand(id: "nav-dev", title: "Go to Developer Junk", subtitle: "Docker, Local LLMs, Xcode & build caches", icon: "hammer", category: "Navigate", shortcut: "⌘3") {
                 vm.isShowingSettings = false; vm.selectedTab = .devJunk
             },
             PaletteCommand(id: "nav-apps", title: "Go to Apps & Launch Agents", subtitle: "Uninstall apps, leftovers & login agents", icon: "square.grid.2x2", category: "Navigate", shortcut: "⌘4") {
@@ -50,9 +49,13 @@ struct CommandPaletteView: View {
                 vm.isShowingSettings = false; vm.selectedTab = .smartCare
                 Task { await vm.runSmartCareScan() }
             },
-            PaletteCommand(id: "act-scan-dev", title: "Scan Developer Junk", subtitle: "Inspect Xcode, Homebrew, npm, Docker & repos", icon: "hammer.fill", category: "Actions", shortcut: "⇧⌘D") {
+            PaletteCommand(id: "act-scan-dev", title: "Scan Developer Junk", subtitle: "Inspect Docker, Local LLMs, Xcode, Homebrew & repos", icon: "hammer.fill", category: "Actions", shortcut: "⇧⌘D") {
                 vm.isShowingSettings = false; vm.selectedTab = .devJunk
                 Task { await vm.runDevJunkScan() }
+            },
+            PaletteCommand(id: "act-prune-llm", title: "Prune Dead Local LLM Files", subtitle: "Remove orphaned Ollama blobs & incomplete downloads", icon: "brain.head.profile", category: "Dev Tools", shortcut: nil) {
+                vm.isShowingSettings = false; vm.selectedTab = .devJunk
+                Task { await vm.pruneDeadLLMFiles() }
             },
             PaletteCommand(id: "act-stale-dev", title: "Select Idle Project Builds (>30d)", subtitle: "Mark untouched project artifacts older than 30 days", icon: "clock.badge.checkmark", category: "Dev Tools", shortcut: nil) {
                 vm.isShowingSettings = false; vm.selectedTab = .devJunk
@@ -72,15 +75,6 @@ struct CommandPaletteView: View {
             )
         }
 
-        for task in MaintenanceTaskKind.allCases {
-            cmds.append(
-                PaletteCommand(id: "maint-\(task.rawValue)", title: task.title, subtitle: task.subtitle, icon: task.icon, category: "Maintenance", shortcut: nil) {
-                    vm.isShowingSettings = false; vm.selectedTab = .monitor
-                    Task { await vm.runMaintenance(task) }
-                }
-            )
-        }
-
         for tool in DevToolchainActionKind.allCases {
             cmds.append(
                 PaletteCommand(id: "tool-\(tool.rawValue)", title: tool.title, subtitle: tool.subtitle, icon: tool.icon, category: "Dev Tools", shortcut: nil) {
@@ -90,29 +84,33 @@ struct CommandPaletteView: View {
             )
         }
 
+        for task in MaintenanceTaskKind.allCases {
+            cmds.append(
+                PaletteCommand(id: "maint-\(task.rawValue)", title: task.title, subtitle: task.subtitle, icon: task.icon, category: "Maintenance", shortcut: nil) {
+                    vm.isShowingSettings = false; vm.selectedTab = .monitor
+                    Task { await vm.runMaintenance(task) }
+                }
+            )
+        }
+
+        for mode in LusterSurfaceMode.allCases {
+            cmds.append(
+                PaletteCommand(id: "surface-\(mode.rawValue)", title: "Surface: \(mode.title)", subtitle: mode.subtitle, icon: mode.icon, category: "Surface", shortcut: mode == .blackboard || mode == .paper ? "⌥⌘T" : nil) {
+                    vm.prefs.surfaceMode = mode
+                }
+            )
+        }
+
         cmds.append(
-            PaletteCommand(id: "pref-open", title: "Open Studio Preferences", subtitle: "Themes, Menu Bar readout, project roots & exclusions", icon: "gearshape", category: "Studio", shortcut: "⌘,") {
+            PaletteCommand(id: "pref-open", title: "Open Preferences", subtitle: "Studio surface, Menu Bar readout, project roots & exclusions", icon: "slider.horizontal.3", category: "Studio", shortcut: "⌘,") {
                 vm.isShowingSettings = true
             }
         )
         cmds.append(
-            PaletteCommand(id: "pref-glass", title: "Toggle Translucent Desktop Glass", subtitle: "Behind-window macOS vibrancy blur", icon: "square.on.square", category: "Studio", shortcut: "⌥⌘G") {
-                vm.prefs.isTranslucentGlass.toggle()
-            }
-        )
-        cmds.append(
-            PaletteCommand(id: "pref-chime", title: "Toggle Completion Chimes", subtitle: "Harmonic glass chords after scans & cleanups", icon: "speaker.wave.2", category: "Studio", shortcut: "⌥⌘M") {
+            PaletteCommand(id: "pref-chime", title: "Toggle Completion Chimes", subtitle: "Synthesized glass chords after scans & cleanups", icon: "speaker.wave.2", category: "Studio", shortcut: "⌥⌘M") {
                 vm.prefs.soundEnabled.toggle()
             }
         )
-
-        for t in LusterThemeID.allCases {
-            cmds.append(
-                PaletteCommand(id: "theme-\(t.rawValue)", title: "Theme: \(t.name)", subtitle: "Switch Luster Liquid Glass palette", icon: "paintpalette", category: "Themes", shortcut: nil) {
-                    vm.prefs.themeID = t
-                }
-            )
-        }
 
         return cmds
     }
@@ -129,50 +127,46 @@ struct CommandPaletteView: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.48)
+            Color.black.opacity(palette.isDark ? 0.56 : 0.24)
                 .ignoresSafeArea()
                 .onTapGesture { onDismiss() }
 
             VStack(spacing: 0) {
-                // Search Header
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(theme.accent)
-                    TextField("Type a command, scan, tool, or theme…", text: $query)
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(palette.inkSecondary)
+                    TextField("Search commands, scans, Docker, LLMs, or surface…", text: $query)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 14))
-                        .foregroundStyle(Color.white)
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(palette.inkPrimary)
                         .focused($isQueryFocused)
                         .onSubmit { executeSelected() }
 
                     Text("ESC")
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .foregroundStyle(Color.white.opacity(0.45))
+                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(palette.inkTertiary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2.5)
-                        .background(RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.08)))
+                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(palette.hairlineStrong, lineWidth: 0.8))
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 13)
 
-                Divider().overlay(Color.white.opacity(0.10))
+                Rectangle().fill(palette.hairline).frame(height: 1)
 
-                // Results List
                 let list = filteredCommands
                 if list.isEmpty {
-                    VStack(spacing: 6) {
-                        Text("No matching commands")
-                            .font(.system(size: 13, design: .serif))
-                            .italic()
-                            .foregroundStyle(Color.white.opacity(0.48))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 34)
+                    Text("No matching commands")
+                        .font(.system(size: 13, design: .serif))
+                        .italic()
+                        .foregroundStyle(palette.inkTertiary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 34)
                 } else {
                     ScrollViewReader { proxy in
                         ScrollView {
-                            LazyVStack(spacing: 3) {
+                            LazyVStack(spacing: 0) {
                                 ForEach(Array(list.enumerated()), id: \.element.id) { idx, cmd in
                                     let active = idx == selectedIndex
                                     Button {
@@ -181,50 +175,42 @@ struct CommandPaletteView: View {
                                     } label: {
                                         HStack(spacing: 11) {
                                             Image(systemName: cmd.icon)
-                                                .font(.system(size: 12.5, weight: .medium))
-                                                .foregroundStyle(active ? theme.accent : Color.white.opacity(0.65))
-                                                .frame(width: 24, height: 24)
-                                                .background(
-                                                    RoundedRectangle(cornerRadius: 7)
-                                                        .fill(active ? theme.accent.opacity(0.18) : Color.white.opacity(0.05))
-                                                )
+                                                .font(.system(size: 12, weight: .regular))
+                                                .foregroundStyle(active ? palette.inkPrimary : palette.inkSecondary)
+                                                .frame(width: 20)
 
                                             VStack(alignment: .leading, spacing: 1) {
                                                 Text(cmd.title)
                                                     .font(.system(size: 12.5, weight: active ? .semibold : .medium))
-                                                    .foregroundStyle(Color.white.opacity(active ? 0.98 : 0.85))
+                                                    .foregroundStyle(palette.inkPrimary)
                                                 Text(cmd.subtitle)
                                                     .font(.system(size: 10))
-                                                    .foregroundStyle(Color.white.opacity(0.44))
+                                                    .foregroundStyle(palette.inkSecondary)
                                                     .lineLimit(1)
                                             }
 
                                             Spacer()
 
                                             Text(cmd.category.uppercased())
-                                                .font(.system(size: 8.5, weight: .bold))
-                                                .tracking(0.8)
-                                                .foregroundStyle(Color.white.opacity(0.35))
+                                                .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                                                .tracking(0.6)
+                                                .foregroundStyle(palette.inkTertiary)
 
                                             if let shortcut = cmd.shortcut {
                                                 Text(shortcut)
-                                                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                                                    .foregroundStyle(active ? theme.accent : Color.white.opacity(0.55))
-                                                    .padding(.horizontal, 6)
+                                                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                                    .foregroundStyle(active ? palette.inkPrimary : palette.inkSecondary)
+                                                    .padding(.horizontal, 5.5)
                                                     .padding(.vertical, 2)
-                                                    .background(RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.07)))
+                                                    .overlay(
+                                                        RoundedRectangle(cornerRadius: 4)
+                                                            .strokeBorder(palette.hairlineStrong, lineWidth: 0.75)
+                                                    )
                                             }
                                         }
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 8)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                                .fill(active ? theme.accent.opacity(0.16) : Color.clear)
-                                                .overlay(
-                                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                                        .strokeBorder(active ? theme.accent.opacity(0.45) : Color.clear, lineWidth: 0.75)
-                                                )
-                                        )
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 9)
+                                        .background(active ? palette.surfaceHover : Color.clear)
                                         .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
@@ -232,9 +218,9 @@ struct CommandPaletteView: View {
                                     .onHover { hovering in
                                         if hovering { selectedIndex = idx }
                                     }
+                                    Rectangle().fill(palette.hairline.opacity(0.6)).frame(height: 0.5)
                                 }
                             }
-                            .padding(8)
                         }
                         .frame(maxHeight: 330)
                         .onChange(of: selectedIndex) { _, newIdx in
@@ -245,13 +231,14 @@ struct CommandPaletteView: View {
                     }
                 }
             }
-            .frame(width: 520)
-            .background(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(theme.baseTop.opacity(0.94))
+            .frame(width: 530)
+            .background(palette.surfaceElevated)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(palette.hairlineStrong, lineWidth: 1.0)
             )
-            .liquidGlass(in: RoundedRectangle(cornerRadius: 20, style: .continuous), tint: theme.accent, fillOpacity: 0.30, elevated: true)
-            .shadow(color: Color.black.opacity(0.55), radius: 28, y: 12)
+            .shadow(color: Color.black.opacity(palette.isDark ? 0.55 : 0.16), radius: 26, y: 12)
             .offset(y: -36)
         }
         .onAppear {
