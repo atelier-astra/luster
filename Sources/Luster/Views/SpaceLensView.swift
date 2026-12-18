@@ -49,6 +49,7 @@ struct SpaceLensView: View {
             }
         }
         .focusable()
+        .focusEffectDisabled()
         .focused($isListFocused)
         .onKeyPress(.upArrow) {
             guard vm.spaceLens.displayMode != .duplicates else { return .ignored }
@@ -829,33 +830,22 @@ struct SpaceLensView: View {
     }
 
     private func scanningPlaceholder(_ text: String) -> some View {
-        VStack {
-            Spacer()
-            HStack {
-                Spacer()
-                VStack(spacing: 10) {
-                    ProgressView().controlSize(.regular)
-                    Text(text)
-                        .font(.system(size: 13, design: .serif))
-                        .italic()
-                        .foregroundStyle(palette.inkSecondary)
-                }
-                Spacer()
-            }
-            Spacer()
-        }
-    }
-
-    private func emptyPlaceholder(_ text: String) -> some View {
-        VStack {
-            Spacer()
+        VStack(spacing: 10) {
+            ProgressView().controlSize(.regular)
             Text(text)
                 .font(.system(size: 13, design: .serif))
                 .italic()
-                .foregroundStyle(palette.inkTertiary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-            Spacer()
+                .foregroundStyle(palette.inkSecondary)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func emptyPlaceholder(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 13, design: .serif))
+            .italic()
+            .foregroundStyle(palette.inkTertiary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

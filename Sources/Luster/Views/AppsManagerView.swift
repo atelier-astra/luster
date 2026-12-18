@@ -50,6 +50,7 @@ struct AppsManagerView: View {
             }
         }
         .focusable()
+        .focusEffectDisabled()
         .onKeyPress(.upArrow) {
             guard vm.apps.appsSubTab == 0 && !isSearchFocused else { return .ignored }
             vm.apps.selectAdjacentApp(delta: -1)
