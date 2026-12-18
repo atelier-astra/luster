@@ -2,6 +2,22 @@
 
 All notable changes to **Luster** by Atelier Astra are documented in this file.
 
+## [3.0.0] — 2026-12-18
+
+### Complete Visual Redesign — Paper & Blackboard Studio
+- **Unified Dual-Surface Design System (`StudioPalette`)**: Replaced v2's dark-teal glassmorphism with two tactile physical surfaces — **Matte Blackboard (Dark, default)** and **Archival Drafting Paper (Light)** — plus optional **Match macOS** and **Translucent Window Surface** (`NSVisualEffectView` behind-window blur, enabled by default). Switch instantly via the sidebar button, **`⌥⌘T`**, or **`⌘K`**.
+- **Minimal M2 Brand Identity**: Redesigned the macOS Dock App Icon (`Scripts/generate_icon.swift`), sidebar `StudioLusterMark`, and custom Retina macOS Menu Bar template icon around one unified minimal emblem — an open warm-chalk storage ring paired with a warm ochre four-point Luster gleam.
+- **Collapsible Sidebar Rail (`⌘\`)**: Replaced the crowded 6-orb top bar with a calm, unified 204pt left rail that animates smoothly into a centered 74pt icon rail cleanly aligned beneath macOS traffic lights.
+- **Treemap-First Space Lens & Editorial Ledgers**: Set the architectural paper-cut / chalk-block **Squarified Treemap** as Space Lens's default view, replaced the oversized 304pt dial with a full-width serif hero + `DraftingRulerMeter`, removed boxed legacy macOS scrollbar gutters across all scrollable panels, and disabled unwanted system focus rings on keyboard-navigable views.
+
+### Docker & Local LLM Storage Inspectors
+- **Full Docker Inspector & Pruner**: Added live `docker system df` inspection across Docker Desktop, OrbStack, and Colima; safe 1-click **Prune Dead Docker** (stopped containers, dangling/unused images, build cache); per-image inspection & removal; container Stop/Kill/Remove controls; and strictly opt-in Volumes management.
+- **Local LLM Models & Dead Weights Inspector (`LocalLLMService`)**: Inspects Ollama manifests & blob dependency graphs to safely detect and prune orphaned blobs & partial downloads without touching shared layers, detects interrupted HuggingFace / MLX `.incomplete` files & cached model repos, and surfaces LM Studio, Jan, and GPT4All GGUF weights.
+
+### Distribution & Testing
+- **Homebrew Cask Onboarding**: Distributed via `brew install --cask kevin123george/tap/luster` alongside Universal (`arm64` + `x86_64`) `.dmg` releases and `SHA256SUMS.txt`.
+- **Expanded 20-Test Swift Testing Suite**: Added unit tests for Docker NDJSON parsing, Ollama OCI orphan-blob graph preservation, HuggingFace `.incomplete` detection, and v3 `surfaceMode` backwards-compatible preference persistence (20/20 Release tests passing, zero warnings).
+
 ## [2.0.0] — 2026-12-17
 
 ### Native Darwin Performance Engine
