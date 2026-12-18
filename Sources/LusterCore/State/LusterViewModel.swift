@@ -204,11 +204,105 @@ public final class LusterViewModel {
         guard let res = await cleanup.runToolchainAction(kind) else { return }
         telemetry.refreshStorage()
         if res.success {
+            if res.reclaimedBytes > 0 {
+                prefs.recordCleanup(
+                    permanentBytes: res.reclaimedBytes,
+                    trashedBytes: 0,
+                    count: 1,
+                    summary: kind.title
+                )
+            }
             if prefs.soundEnabled { audio.playChime(bright: true) }
             showBanner(res.message)
             await cleanup.runDevJunkScan(projectRoots: prefs.projectRoots, excludedPaths: prefs.excludedPathSet)
         } else {
             showBanner("Toolchain notice: \(res.message)")
+        }
+    }
+
+    public func removeDockerImage(_ image: DockerImageItem) async {
+        guard let res = await cleanup.removeDockerImage(image) else { return }
+        telemetry.refreshStorage()
+        if res.success {
+            if image.sizeBytes > 0 {
+                prefs.recordCleanup(
+                    permanentBytes: image.sizeBytes,
+                    trashedBytes: 0,
+                    count: 1,
+                    summary: "Docker Image · \(image.displayName)"
+                )
+            }
+            if prefs.soundEnabled { audio.playChime(bright: true) }
+            showBanner("Removed \(image.displayName) (\(ByteFormat.string(image.sizeBytes)))")
+        } else {
+            showBanner("Docker notice: \(res.message)")
+        }
+    }
+
+    public func stopOrKillDockerContainer(_ container: DockerContainerItem, forceKill: Bool) async {
+        guard let res = await cleanup.stopOrKillDockerContainer(container, forceKill: forceKill) else { return }
+        if res.success {
+            if prefs.soundEnabled { audio.playChime(bright: false) }
+            showBanner(forceKill ? "Killed container \(container.name)" : "Stopped container \(container.name)")
+        } else {
+            showBanner("Docker notice: \(res.message)")
+        }
+    }
+
+    public func removeDockerContainer(_ container: DockerContainerItem) async {
+        guard let res = await cleanup.removeDockerContainer(container) else { return }
+        telemetry.refreshStorage()
+        if res.success {
+            if container.sizeBytes > 0 {
+                prefs.recordCleanup(
+                    permanentBytes: container.sizeBytes,
+                    trashedBytes: 0,
+                    count: 1,
+                    summary: "Docker Container · \(container.name)"
+                )
+            }
+            if prefs.soundEnabled { audio.playChime(bright: true) }
+            showBanner("Removed container \(container.name)")
+        } else {
+            showBanner("Docker notice: \(res.message)")
+        }
+    }
+
+    public func removeDockerVolume(_ volume: DockerVolumeItem) async {
+        guard let res = await cleanup.removeDockerVolume(volume) else { return }
+        telemetry.refreshStorage()
+        if res.success {
+            if volume.sizeBytes > 0 {
+                prefs.recordCleanup(
+                    permanentBytes: volume.sizeBytes,
+                    trashedBytes: 0,
+                    count: 1,
+                    summary: "Docker Volume · \(volume.name)"
+                )
+            }
+            if prefs.soundEnabled { audio.playChime(bright: true) }
+            showBanner("Removed Docker volume \(volume.name)")
+        } else {
+            showBanner("Docker notice: \(res.message)")
+        }
+    }
+
+    public func pruneUnusedDockerVolumes() async {
+        guard let res = await cleanup.pruneUnusedDockerVolumes() else { return }
+        telemetry.refreshStorage()
+        if res.success {
+            if res.reclaimedBytes > 0 {
+                prefs.recordCleanup(
+                    permanentBytes: res.reclaimedBytes,
+                    trashedBytes: 0,
+                    count: 1,
+                    summary: "Docker Unused Volumes"
+                )
+            }
+            if prefs.soundEnabled { audio.playChime(bright: true) }
+            showBanner(res.message)
+        } else {
+            showBanner("Docker notice: \(res.message)")
         }
     }
 

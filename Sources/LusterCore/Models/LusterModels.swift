@@ -398,7 +398,7 @@ public enum DevToolchainActionKind: String, CaseIterable, Identifiable, Sendable
     case simctlDeleteUnavailable
     case brewCleanup
     case pnpmStorePrune
-    case dockerBuilderPrune
+    case dockerPruneDead
 
     public var id: String { rawValue }
 
@@ -407,7 +407,7 @@ public enum DevToolchainActionKind: String, CaseIterable, Identifiable, Sendable
         case .simctlDeleteUnavailable: "Prune Dead Simulators"
         case .brewCleanup: "Homebrew Cleanup"
         case .pnpmStorePrune: "pnpm Store Prune"
-        case .dockerBuilderPrune: "Docker Build Cache"
+        case .dockerPruneDead: "Prune Dead Docker"
         }
     }
 
@@ -416,7 +416,7 @@ public enum DevToolchainActionKind: String, CaseIterable, Identifiable, Sendable
         case .simctlDeleteUnavailable: "xcrun simctl delete unavailable"
         case .brewCleanup: "brew cleanup --prune=all -s"
         case .pnpmStorePrune: "pnpm store prune (safe hardlink GC)"
-        case .dockerBuilderPrune: "docker builder prune -f"
+        case .dockerPruneDead: "Stopped containers, <none> images & build cache"
         }
     }
 
@@ -425,7 +425,7 @@ public enum DevToolchainActionKind: String, CaseIterable, Identifiable, Sendable
         case .simctlDeleteUnavailable: "iphone.slash"
         case .brewCleanup: "mug.fill"
         case .pnpmStorePrune: "shippingbox"
-        case .dockerBuilderPrune: "cube.box"
+        case .dockerPruneDead: "cube.box"
         }
     }
 }
@@ -473,6 +473,188 @@ public struct SimulatorRuntimeItem: Identifiable, Hashable, Sendable {
 
     public var displayName: String {
         "\(platform) \(version) (\(build))"
+    }
+}
+
+// MARK: - Docker Engine / OrbStack / Colima Inspector Models
+
+public struct DockerDiskCategorySummary: Identifiable, Hashable, Sendable {
+    public let type: String // "Images", "Containers", "Local Volumes", "Build Cache"
+    public let totalCount: Int
+    public let activeCount: Int
+    public let sizeBytes: Int64
+    public let reclaimableBytes: Int64
+
+    public var id: String { type }
+
+    public init(type: String, totalCount: Int, activeCount: Int, sizeBytes: Int64, reclaimableBytes: Int64) {
+        self.type = type
+        self.totalCount = totalCount
+        self.activeCount = activeCount
+        self.sizeBytes = sizeBytes
+        self.reclaimableBytes = reclaimableBytes
+    }
+}
+
+public struct DockerImageItem: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let repository: String
+    public let tag: String
+    public let sizeBytes: Int64
+    public let createdSince: String
+    public let isDangling: Bool
+    public let isInUse: Bool
+
+    public init(
+        id: String,
+        repository: String,
+        tag: String,
+        sizeBytes: Int64,
+        createdSince: String,
+        isDangling: Bool,
+        isInUse: Bool
+    ) {
+        self.id = id
+        self.repository = repository
+        self.tag = tag
+        self.sizeBytes = sizeBytes
+        self.createdSince = createdSince
+        self.isDangling = isDangling
+        self.isInUse = isInUse
+    }
+
+    public var shortID: String {
+        let stripped = id.hasPrefix("sha256:") ? String(id.dropFirst(7)) : id
+        return String(stripped.prefix(12))
+    }
+
+    public var displayName: String {
+        if isDangling || repository == "<none>" {
+            return "Dangling Image (\(shortID))"
+        }
+        return tag.isEmpty || tag == "<none>" ? repository : "\(repository):\(tag)"
+    }
+}
+
+public struct DockerContainerItem: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+    public let image: String
+    public let state: String // "running", "exited", "dead", "created", "paused"
+    public let status: String // e.g. "Exited (0) 3 days ago", "Up 2 hours"
+    public let sizeBytes: Int64
+
+    public init(id: String, name: String, image: String, state: String, status: String, sizeBytes: Int64) {
+        self.id = id
+        self.name = name
+        self.image = image
+        self.state = state
+        self.status = status
+        self.sizeBytes = sizeBytes
+    }
+
+    public var isRunning: Bool {
+        let s = state.lowercased()
+        return s == "running" || s == "restarting" || s == "paused"
+    }
+
+    public var isStoppedOrDead: Bool {
+        !isRunning
+    }
+}
+
+public struct DockerVolumeItem: Identifiable, Hashable, Sendable {
+    public let name: String
+    public let driver: String
+    public let sizeBytes: Int64
+    public let isInUse: Bool
+
+    public var id: String { name }
+
+    public init(name: String, driver: String, sizeBytes: Int64, isInUse: Bool) {
+        self.name = name
+        self.driver = driver
+        self.sizeBytes = sizeBytes
+        self.isInUse = isInUse
+    }
+}
+
+public struct DockerOverview: Sendable {
+    public let isCLIInstalled: Bool
+    public let isDaemonRunning: Bool
+    public let runtimeLabel: String
+    public let diskSummary: [DockerDiskCategorySummary]
+    public let images: [DockerImageItem]
+    public let containers: [DockerContainerItem]
+    public let volumes: [DockerVolumeItem]
+
+    public init(
+        isCLIInstalled: Bool,
+        isDaemonRunning: Bool,
+        runtimeLabel: String,
+        diskSummary: [DockerDiskCategorySummary],
+        images: [DockerImageItem],
+        containers: [DockerContainerItem],
+        volumes: [DockerVolumeItem]
+    ) {
+        self.isCLIInstalled = isCLIInstalled
+        self.isDaemonRunning = isDaemonRunning
+        self.runtimeLabel = runtimeLabel
+        self.diskSummary = diskSummary
+        self.images = images
+        self.containers = containers
+        self.volumes = volumes
+    }
+
+    public static let empty = DockerOverview(
+        isCLIInstalled: false,
+        isDaemonRunning: false,
+        runtimeLabel: "Docker",
+        diskSummary: [],
+        images: [],
+        containers: [],
+        volumes: []
+    )
+
+    public var danglingImageCount: Int { images.filter(\.isDangling).count }
+    public var danglingImageBytes: Int64 { images.filter(\.isDangling).reduce(0) { $0 + $1.sizeBytes } }
+    public var unusedTaggedImages: [DockerImageItem] { images.filter { !$0.isDangling && !$0.isInUse } }
+    public var stoppedContainers: [DockerContainerItem] { containers.filter(\.isStoppedOrDead) }
+    public var runningContainers: [DockerContainerItem] { containers.filter(\.isRunning) }
+    public var unusedVolumes: [DockerVolumeItem] { volumes.filter { !$0.isInUse } }
+
+    public var imagesReclaimableBytes: Int64 {
+        diskSummary.first(where: { $0.type.localizedCaseInsensitiveContains("image") })?.reclaimableBytes ?? 0
+    }
+
+    public var containersReclaimableBytes: Int64 {
+        diskSummary.first(where: { $0.type.localizedCaseInsensitiveContains("container") })?.reclaimableBytes ?? 0
+    }
+
+    public var buildCacheReclaimableBytes: Int64 {
+        diskSummary.first(where: { $0.type.localizedCaseInsensitiveContains("build") })?.reclaimableBytes ?? 0
+    }
+
+    public var volumesReclaimableBytes: Int64 {
+        diskSummary.first(where: { $0.type.localizedCaseInsensitiveContains("volume") })?.reclaimableBytes ?? 0
+    }
+
+    /// Bytes safely reclaimable by `Prune Dead Docker` (stopped containers + dangling `<none>` images + BuildKit cache).
+    /// Excludes volumes and tagged images that may still be wanted.
+    public var safeDeadReclaimableBytes: Int64 {
+        containersReclaimableBytes + danglingImageBytes + buildCacheReclaimableBytes
+    }
+
+    public var totalReclaimableBytes: Int64 {
+        diskSummary.reduce(0) { $0 + $1.reclaimableBytes }
+    }
+
+    public var totalUsedBytes: Int64 {
+        diskSummary.reduce(0) { $0 + $1.sizeBytes }
+    }
+
+    public var hasInspectableItems: Bool {
+        !images.isEmpty || !containers.isEmpty || !volumes.isEmpty || totalUsedBytes > 0
     }
 }
 

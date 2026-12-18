@@ -19,8 +19,11 @@ public final class CleanupStore {
 
     public var toolchainTools: [DevToolchainToolStatus] = []
     public var simulatorRuntimes: [SimulatorRuntimeItem] = []
+    public var dockerOverview: DockerOverview = .empty
     public var runningToolchainAction: DevToolchainActionKind?
     public var deletingRuntimeID: String?
+    public var busyDockerID: String?
+    public var isPruningDockerVolumes: Bool = false
 
     public var trashBytes: Int64 = 0
     public var trashItemCount: Int = 0
@@ -30,7 +33,7 @@ public final class CleanupStore {
     public var fdaBannerDismissed: Bool = false
 
     private var smartCareTask: Task<Void, Never>?
-    private var devJunkTask: Task<([CleanCategoryGroup], [DevToolchainToolStatus], [SimulatorRuntimeItem]), Never>?
+    private var devJunkTask: Task<([CleanCategoryGroup], [DevToolchainToolStatus], [SimulatorRuntimeItem], DockerOverview), Never>?
 
     public init() {
         hasFullDiskAccess = SystemScanner.hasFullDiskAccess()
@@ -124,10 +127,10 @@ public final class CleanupStore {
         let task = Task.detached(priority: .userInitiated) {
             async let groups = SystemScanner.scanDeveloperJunk(projectRoots: roots, excludedPaths: exclusions)
             let inspect = DevToolchainService.inspectToolsAndRuntimes()
-            return (await groups, inspect.tools, inspect.runtimes)
+            return (await groups, inspect.tools, inspect.runtimes, inspect.docker)
         }
         devJunkTask = task
-        let (results, tools, runtimes) = await task.value
+        let (results, tools, runtimes, docker) = await task.value
         guard !task.isCancelled else {
             isScanningDevJunk = false
             return
@@ -136,6 +139,7 @@ public final class CleanupStore {
         devJunkGroups = results
         toolchainTools = tools
         simulatorRuntimes = runtimes
+        dockerOverview = docker
         hasScannedDevJunk = true
         isScanningDevJunk = false
     }
@@ -175,13 +179,90 @@ public final class CleanupStore {
         }
     }
 
-    public func runToolchainAction(_ kind: DevToolchainActionKind) async -> (success: Bool, message: String)? {
+    public func runToolchainAction(_ kind: DevToolchainActionKind) async -> (success: Bool, message: String, reclaimedBytes: Int64)? {
         guard runningToolchainAction == nil else { return nil }
         runningToolchainAction = kind
         let res = await Task.detached(priority: .userInitiated) {
             DevToolchainService.runPruneAction(kind)
         }.value
         runningToolchainAction = nil
+        return res
+    }
+
+    public func refreshDockerOverview() async {
+        let inspected = await Task.detached(priority: .userInitiated) {
+            DevToolchainService.inspectToolsAndRuntimes()
+        }.value
+        toolchainTools = inspected.tools
+        dockerOverview = inspected.docker
+    }
+
+    public func removeDockerImage(_ image: DockerImageItem) async -> (success: Bool, message: String)? {
+        guard busyDockerID == nil else { return nil }
+        busyDockerID = image.id
+        let id = image.id
+        let res = await Task.detached(priority: .userInitiated) {
+            DevToolchainService.removeDockerImage(id: id)
+        }.value
+        busyDockerID = nil
+        if res.success {
+            await refreshDockerOverview()
+        }
+        return res
+    }
+
+    public func stopOrKillDockerContainer(_ container: DockerContainerItem, forceKill: Bool) async -> (success: Bool, message: String)? {
+        guard busyDockerID == nil else { return nil }
+        busyDockerID = container.id
+        let id = container.id
+        let res = await Task.detached(priority: .userInitiated) {
+            DevToolchainService.stopOrKillDockerContainer(id: id, forceKill: forceKill)
+        }.value
+        busyDockerID = nil
+        if res.success {
+            await refreshDockerOverview()
+        }
+        return res
+    }
+
+    public func removeDockerContainer(_ container: DockerContainerItem) async -> (success: Bool, message: String)? {
+        guard busyDockerID == nil else { return nil }
+        busyDockerID = container.id
+        let id = container.id
+        let res = await Task.detached(priority: .userInitiated) {
+            DevToolchainService.removeDockerContainer(id: id)
+        }.value
+        busyDockerID = nil
+        if res.success {
+            await refreshDockerOverview()
+        }
+        return res
+    }
+
+    public func removeDockerVolume(_ volume: DockerVolumeItem) async -> (success: Bool, message: String)? {
+        guard busyDockerID == nil else { return nil }
+        busyDockerID = volume.name
+        let name = volume.name
+        let res = await Task.detached(priority: .userInitiated) {
+            DevToolchainService.removeDockerVolume(name: name)
+        }.value
+        busyDockerID = nil
+        if res.success {
+            await refreshDockerOverview()
+        }
+        return res
+    }
+
+    public func pruneUnusedDockerVolumes() async -> (success: Bool, message: String, reclaimedBytes: Int64)? {
+        guard !isPruningDockerVolumes else { return nil }
+        isPruningDockerVolumes = true
+        let res = await Task.detached(priority: .userInitiated) {
+            DevToolchainService.pruneUnusedDockerVolumes()
+        }.value
+        isPruningDockerVolumes = false
+        if res.success {
+            await refreshDockerOverview()
+        }
         return res
     }
 

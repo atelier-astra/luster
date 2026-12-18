@@ -11,6 +11,9 @@ struct JunkCleanupStudioView: View {
     @State private var confirmCleanAlert = false
     @State private var runtimeToDelete: SimulatorRuntimeItem?
     @State private var showRuntimesExpanded = false
+    @State private var showDockerExpanded = false
+    @State private var confirmPruneVolumesAlert = false
+    @State private var volumeToDelete: DockerVolumeItem?
     @State private var showSpotlessCategories = false
 
     private var theme: LusterThemeID { vm.prefs.themeID }
@@ -106,6 +109,30 @@ struct JunkCleanupStudioView: View {
         } message: {
             if let rt = runtimeToDelete {
                 Text("Luster will permanently remove \(rt.displayName) (\(ByteFormat.string(rt.sizeBytes))) via xcrun simctl runtime delete. You can re-download it from Xcode Settings anytime.")
+            }
+        }
+        .alert("Prune Unused Docker Volumes?", isPresented: $confirmPruneVolumesAlert) {
+            Button("Cancel", role: .cancel) {}
+            Button("Prune Volumes", role: .destructive) {
+                Task { await vm.pruneUnusedDockerVolumes() }
+            }
+        } message: {
+            Text("Unused Docker volumes may still hold local database or app state (such as Postgres or Redis data). This permanently removes all volumes not attached to a container.")
+        }
+        .alert("Delete Docker Volume?", isPresented: Binding(
+            get: { volumeToDelete != nil },
+            set: { if !$0 { volumeToDelete = nil } }
+        )) {
+            Button("Cancel", role: .cancel) { volumeToDelete = nil }
+            Button("Delete Volume", role: .destructive) {
+                if let vol = volumeToDelete {
+                    volumeToDelete = nil
+                    Task { await vm.removeDockerVolume(vol) }
+                }
+            }
+        } message: {
+            if let vol = volumeToDelete {
+                Text("Permanently delete Docker volume “\(vol.name)” (\(ByteFormat.string(vol.sizeBytes)))? Volumes may contain database or app data.")
             }
         }
     }
@@ -401,6 +428,10 @@ struct JunkCleanupStudioView: View {
                         simulatorRuntimesCard
                     }
 
+                    if isDevMode && vm.cleanup.dockerOverview.isDaemonRunning {
+                        dockerInspectorCard
+                    }
+
                     // 1. Actionable non-empty categories sorted largest first!
                     ForEach(activeGroups) { group in
                         categoryCard(group)
@@ -652,6 +683,325 @@ struct JunkCleanupStudioView: View {
         .background(
             RoundedRectangle(cornerRadius: 15, style: .continuous)
                 .fill(Color.white.opacity(showRuntimesExpanded ? 0.065 : 0.04))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .strokeBorder(LusterSemantic.sky.opacity(0.24), lineWidth: 0.8)
+                )
+        )
+    }
+
+    // MARK: - Dev Mode: Docker Engine / OrbStack / Colima Inspector
+
+    private var dockerInspectorCard: some View {
+        let docker = vm.cleanup.dockerOverview
+
+        return VStack(spacing: 0) {
+            Button {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                    showDockerExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 11) {
+                    Image(systemName: "shippingbox.fill")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(LusterSemantic.sky)
+                        .frame(width: 30, height: 30)
+                        .background(RoundedRectangle(cornerRadius: 9).fill(LusterSemantic.sky.opacity(0.14)))
+
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        HStack(spacing: 6) {
+                            Text("Docker Inspector")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Color.white.opacity(0.94))
+                            Text(docker.runtimeLabel.uppercased())
+                                .font(.system(size: 8.5, weight: .bold))
+                                .tracking(0.8)
+                                .foregroundStyle(LusterSemantic.sky)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1.5)
+                                .background(Capsule().fill(LusterSemantic.sky.opacity(0.16)))
+                            if docker.runningContainers.count > 0 {
+                                Text("\(docker.runningContainers.count) running")
+                                    .font(.system(size: 8.5, weight: .bold))
+                                    .foregroundStyle(LusterSemantic.emerald)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1.5)
+                                    .background(Capsule().fill(LusterSemantic.emerald.opacity(0.14)))
+                            }
+                        }
+                        Text("\(ByteFormat.count(docker.images.count, singular: "image")) · \(ByteFormat.count(docker.containers.count, singular: "container")) · \(ByteFormat.count(docker.volumes.count, singular: "volume")) · \(ByteFormat.string(docker.totalReclaimableBytes)) reclaimable")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Color.white.opacity(0.46))
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Text(ByteFormat.string(docker.totalUsedBytes))
+                        .font(.system(size: 13, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.white)
+                    Image(systemName: showDockerExpanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.46))
+                        .frame(width: 20)
+                }
+                .padding(.horizontal, 13)
+                .padding(.vertical, 11)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if showDockerExpanded {
+                Divider().overlay(Color.white.opacity(0.07))
+                VStack(alignment: .leading, spacing: 10) {
+                    // 1. Live docker system df summary tiles
+                    if !docker.diskSummary.isEmpty {
+                        HStack(spacing: 6) {
+                            ForEach(docker.diskSummary) { row in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(row.type.uppercased())
+                                        .font(.system(size: 8, weight: .bold))
+                                        .tracking(0.8)
+                                        .foregroundStyle(Color.white.opacity(0.42))
+                                    Text(ByteFormat.string(row.sizeBytes))
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .monospacedDigit()
+                                        .foregroundStyle(Color.white.opacity(0.92))
+                                    Text(row.reclaimableBytes > 0 ? "\(ByteFormat.string(row.reclaimableBytes)) freeable" : "0 KB freeable")
+                                        .font(.system(size: 9))
+                                        .monospacedDigit()
+                                        .foregroundStyle(row.reclaimableBytes > 0 ? LusterSemantic.amber : Color.white.opacity(0.36))
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 6)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.04)))
+                            }
+                        }
+                    }
+
+                    // 2. Containers (Stop / Kill / Remove)
+                    if !docker.containers.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("CONTAINERS (\(docker.containers.count))")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .tracking(1.1)
+                                .foregroundStyle(Color.white.opacity(0.45))
+
+                            ForEach(docker.containers) { c in
+                                HStack(spacing: 8) {
+                                    Circle()
+                                        .fill(c.isRunning ? LusterSemantic.emerald : Color.white.opacity(0.28))
+                                        .frame(width: 6, height: 6)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(c.name)
+                                            .font(.system(size: 11.5, weight: .medium))
+                                            .foregroundStyle(Color.white.opacity(0.90))
+                                            .lineLimit(1)
+                                        Text("\(c.image) · \(c.status)")
+                                            .font(.system(size: 9.5, design: .monospaced))
+                                            .foregroundStyle(Color.white.opacity(0.42))
+                                            .lineLimit(1)
+                                    }
+                                    Spacer()
+                                    if c.sizeBytes > 0 {
+                                        Text(ByteFormat.string(c.sizeBytes))
+                                            .font(.system(size: 10.5, weight: .semibold))
+                                            .monospacedDigit()
+                                            .foregroundStyle(Color.white.opacity(0.68))
+                                    }
+                                    if vm.cleanup.busyDockerID == c.id {
+                                        ProgressView().controlSize(.small)
+                                    } else if c.isRunning {
+                                        Button("Stop") {
+                                            Task { await vm.stopOrKillDockerContainer(c, forceKill: false) }
+                                        }
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .foregroundStyle(LusterSemantic.amber)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 3)
+                                        .background(Capsule().fill(LusterSemantic.amber.opacity(0.14)))
+                                        .buttonStyle(.plain)
+
+                                        Button("Kill") {
+                                            Task { await vm.stopOrKillDockerContainer(c, forceKill: true) }
+                                        }
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .foregroundStyle(LusterSemantic.coral)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 3)
+                                        .background(Capsule().fill(LusterSemantic.coral.opacity(0.14)))
+                                        .buttonStyle(.plain)
+                                        .help("Force-kill hung container (docker kill)")
+                                    } else {
+                                        Button {
+                                            Task { await vm.removeDockerContainer(c) }
+                                        } label: {
+                                            Image(systemName: "trash")
+                                                .font(.system(size: 10))
+                                                .foregroundStyle(LusterSemantic.coral)
+                                                .frame(width: 22, height: 22)
+                                                .background(Circle().fill(LusterSemantic.coral.opacity(0.14)))
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help("Remove stopped container")
+                                    }
+                                }
+                                .padding(.vertical, 3)
+                            }
+                        }
+                    }
+
+                    // 3. Images (Dangling & Unused Tagged Images)
+                    if !docker.images.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("IMAGES (\(docker.images.count))")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .tracking(1.1)
+                                .foregroundStyle(Color.white.opacity(0.45))
+
+                            ForEach(docker.images) { img in
+                                HStack(spacing: 8) {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        HStack(spacing: 5) {
+                                            Text(img.displayName)
+                                                .font(.system(size: 11.5, weight: .medium))
+                                                .foregroundStyle(Color.white.opacity(0.90))
+                                                .lineLimit(1)
+                                            if img.isDangling {
+                                                Text("DANGLING")
+                                                    .font(.system(size: 8, weight: .bold))
+                                                    .foregroundStyle(LusterSemantic.amber)
+                                                    .padding(.horizontal, 5)
+                                                    .padding(.vertical, 1)
+                                                    .background(Capsule().fill(LusterSemantic.amber.opacity(0.14)))
+                                            } else if img.isInUse {
+                                                Text("IN USE")
+                                                    .font(.system(size: 8, weight: .bold))
+                                                    .foregroundStyle(LusterSemantic.emerald)
+                                                    .padding(.horizontal, 5)
+                                                    .padding(.vertical, 1)
+                                                    .background(Capsule().fill(LusterSemantic.emerald.opacity(0.14)))
+                                            }
+                                        }
+                                        Text("\(img.shortID) · \(img.createdSince)")
+                                            .font(.system(size: 9.5, design: .monospaced))
+                                            .foregroundStyle(Color.white.opacity(0.38))
+                                            .lineLimit(1)
+                                    }
+                                    Spacer()
+                                    Text(ByteFormat.string(img.sizeBytes))
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .monospacedDigit()
+                                        .foregroundStyle(Color.white.opacity(0.75))
+                                    if vm.cleanup.busyDockerID == img.id {
+                                        ProgressView().controlSize(.small)
+                                    } else if !img.isInUse {
+                                        Button {
+                                            Task { await vm.removeDockerImage(img) }
+                                        } label: {
+                                            Image(systemName: "trash")
+                                                .font(.system(size: 10))
+                                                .foregroundStyle(LusterSemantic.coral)
+                                                .frame(width: 22, height: 22)
+                                                .background(Circle().fill(LusterSemantic.coral.opacity(0.14)))
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help("Remove unused Docker image (docker rmi)")
+                                    }
+                                }
+                                .padding(.vertical, 3)
+                            }
+                        }
+                    }
+
+                    // 4. Local Volumes (Strictly Opt-In with Data Warning)
+                    if !docker.volumes.isEmpty {
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack {
+                                HStack(spacing: 5) {
+                                    Text("VOLUMES (\(docker.volumes.count))")
+                                        .font(.system(size: 8.5, weight: .bold))
+                                        .tracking(1.1)
+                                        .foregroundStyle(Color.white.opacity(0.45))
+                                    Text("OPT-IN · MAY HOLD DB DATA")
+                                        .font(.system(size: 8, weight: .bold))
+                                        .foregroundStyle(LusterSemantic.amber)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(Capsule().fill(LusterSemantic.amber.opacity(0.14)))
+                                }
+                                Spacer()
+                                if !docker.unusedVolumes.isEmpty {
+                                    Button {
+                                        confirmPruneVolumesAlert = true
+                                    } label: {
+                                        Text(vm.cleanup.isPruningDockerVolumes ? "Pruning…" : "Prune Unused Volumes")
+                                            .font(.system(size: 9.5, weight: .semibold))
+                                            .foregroundStyle(LusterSemantic.amber)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 3)
+                                            .background(Capsule().fill(LusterSemantic.amber.opacity(0.14)))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(vm.cleanup.isPruningDockerVolumes)
+                                }
+                            }
+
+                            ForEach(docker.volumes) { vol in
+                                HStack(spacing: 8) {
+                                    Text(vol.name)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundStyle(Color.white.opacity(0.84))
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    if vol.isInUse {
+                                        Text("MOUNTED")
+                                            .font(.system(size: 8, weight: .bold))
+                                            .foregroundStyle(LusterSemantic.emerald)
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1)
+                                            .background(Capsule().fill(LusterSemantic.emerald.opacity(0.14)))
+                                    }
+                                    Spacer()
+                                    Text(ByteFormat.string(vol.sizeBytes))
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .monospacedDigit()
+                                        .foregroundStyle(Color.white.opacity(0.68))
+                                    if vm.cleanup.busyDockerID == vol.name {
+                                        ProgressView().controlSize(.small)
+                                    } else if !vol.isInUse {
+                                        Button {
+                                            volumeToDelete = vol
+                                        } label: {
+                                            Image(systemName: "trash")
+                                                .font(.system(size: 10))
+                                                .foregroundStyle(LusterSemantic.coral)
+                                                .frame(width: 22, height: 22)
+                                                .background(Circle().fill(LusterSemantic.coral.opacity(0.14)))
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help("Delete unused Docker volume…")
+                                    }
+                                }
+                                .padding(.vertical, 2)
+                            }
+                        }
+                    }
+
+                    if !docker.hasInspectableItems {
+                        Text("Docker is spotless — 0 images, 0 containers, and 0 volumes.")
+                            .font(.system(size: 11, design: .serif))
+                            .italic()
+                            .foregroundStyle(Color.white.opacity(0.48))
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .fill(Color.white.opacity(showDockerExpanded ? 0.065 : 0.04))
                 .overlay(
                     RoundedRectangle(cornerRadius: 15, style: .continuous)
                         .strokeBorder(LusterSemantic.sky.opacity(0.24), lineWidth: 0.8)

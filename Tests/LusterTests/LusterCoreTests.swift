@@ -273,6 +273,82 @@ struct AdvancedEnginesTests {
         #expect(runtimes[0].platform == "iOS")
         #expect(runtimes[0].sizeBytes == 7_800_000_000)
     }
+
+    @Test("Docker parser handles system df, containers, dangling/unused images, volumes & reclaimed space")
+    func dockerInspectorParsing() {
+        #expect(DevToolchainService.parseDockerByteSize("0B") == 0)
+        #expect(DevToolchainService.parseDockerByteSize("456MB") == 456_000_000)
+        #expect(DevToolchainService.parseDockerByteSize("1.23GB (85%)") == 1_230_000_000)
+        #expect(DevToolchainService.parseDockerByteSize("42.1MB (virtual 1.2GB)") == 42_100_000)
+        #expect(DevToolchainService.parseDockerByteSize("2GiB") == 2 * 1_073_741_824)
+        #expect(DevToolchainService.extractReclaimedBytes(from: "Deleted Images:\nTotal reclaimed space: 3.5GB\n") == 3_500_000_000)
+
+        let dfNDJSON = """
+        {"Active":"1","Reclaimable":"4.2GB (70%)","Size":"6.0GB","TotalCount":"3","Type":"Images"}
+        {"Active":"1","Reclaimable":"120MB (50%)","Size":"240MB","TotalCount":"2","Type":"Containers"}
+        {"Active":"1","Reclaimable":"800MB (80%)","Size":"1.0GB","TotalCount":"2","Type":"Local Volumes"}
+        {"Active":"0","Reclaimable":"2.1GB","Size":"2.1GB","TotalCount":"14","Type":"Build Cache"}
+        """
+        let df = DevToolchainService.parseDockerSystemDF(from: dfNDJSON)
+        #expect(df.count == 4)
+
+        let psNDJSON = """
+        {"ID":"aaa111","Names":"api-dev","Image":"node:22-alpine","State":"running","Status":"Up 2 hours","Size":"18MB (virtual 180MB)"}
+        {"ID":"bbb222","Names":"old-job","Image":"python:3.12","State":"exited","Status":"Exited (0) 5 days ago","Size":"120MB (virtual 950MB)"}
+        """
+        let containers = DevToolchainService.parseDockerContainers(from: psNDJSON)
+        #expect(containers.count == 2)
+        #expect(containers[0].isRunning == true)
+        #expect(containers[1].isStoppedOrDead == true)
+
+        let imgNDJSON = """
+        {"ID":"sha256:111111111111","Repository":"node","Tag":"22-alpine","Size":"180MB","CreatedSince":"2 weeks ago"}
+        {"ID":"sha256:222222222222","Repository":"<none>","Tag":"<none>","Size":"900MB","CreatedSince":"3 weeks ago"}
+        {"ID":"sha256:333333333333","Repository":"postgres","Tag":"16","Size":"430MB","CreatedSince":"2 months ago"}
+        """
+        let activeRefs = Set(containers.map { $0.image.lowercased() })
+        let images = DevToolchainService.parseDockerImages(from: imgNDJSON, activeContainerImageRefs: activeRefs)
+        #expect(images.count == 3)
+        // Sorted dangling first, then unused tagged, then in-use
+        #expect(images[0].isDangling == true)
+        #expect(images[1].displayName == "postgres:16")
+        #expect(images[1].isInUse == false)
+        #expect(images[2].displayName == "node:22-alpine")
+        #expect(images[2].isInUse == true)
+
+        let dfVerbose = """
+        Local Volumes space usage:
+
+        VOLUME NAME         LINKS     SIZE
+        pg_active_data      1         200MB
+        orphan_vol_01       0         800MB
+
+        Build cache usage: 2.1GB
+        """
+        let volUsage = DevToolchainService.parseDockerDFVerboseVolumes(from: dfVerbose)
+        let volNDJSON = """
+        {"Name":"pg_active_data","Driver":"local"}
+        {"Name":"orphan_vol_01","Driver":"local"}
+        """
+        let volumes = DevToolchainService.parseDockerVolumes(from: volNDJSON, volumeUsageByName: volUsage)
+        #expect(volumes.count == 2)
+        #expect(volumes[0].name == "orphan_vol_01" && !volumes[0].isInUse && volumes[0].sizeBytes == 800_000_000)
+        #expect(volumes[1].name == "pg_active_data" && volumes[1].isInUse)
+
+        let overview = DockerOverview(
+            isCLIInstalled: true,
+            isDaemonRunning: true,
+            runtimeLabel: "Docker Desktop",
+            diskSummary: df,
+            images: images,
+            containers: containers,
+            volumes: volumes
+        )
+        // Safe dead bytes = stopped containers (120MB) + dangling <none> images (900MB) + build cache (2.1GB) = 3.12GB
+        // Volumes (800MB) and unused tagged images (postgres:16) are strictly excluded from safe one-click prune!
+        #expect(overview.safeDeadReclaimableBytes == 120_000_000 + 900_000_000 + 2_100_000_000)
+        #expect(overview.unusedVolumes.count == 1)
+    }
 }
 
 @Suite("SystemScanner Safety, Undo & Exclusions")
