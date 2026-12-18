@@ -583,7 +583,14 @@ public enum SystemScanner {
                     }
                     group.addTask {
                         let logs = await scanUserLogs(home: home, excludedPaths: excludedPaths)
-                        return [CleanCategoryGroup(kind: .systemLogs, items: logs.sorted { $0.sizeBytes > $1.sizeBytes })]
+                        let crashes = await scanCrashReports(
+                            in: home.appendingPathComponent("Library/Logs/DiagnosticReports", isDirectory: true),
+                            excludedPaths: excludedPaths
+                        )
+                        return [
+                            CleanCategoryGroup(kind: .systemLogs, items: logs.sorted { $0.sizeBytes > $1.sizeBytes }),
+                            CleanCategoryGroup(kind: .crashReports, items: crashes.sorted { $0.sizeBytes > $1.sizeBytes })
+                        ]
                     }
                     group.addTask {
                         let trash = await scanTrashItems(home: home, excludedPaths: excludedPaths)
@@ -591,7 +598,14 @@ public enum SystemScanner {
                     }
                     group.addTask {
                         let installers = await scanOldInstallers(home: home, excludedPaths: excludedPaths)
-                        return [CleanCategoryGroup(kind: .oldInstallers, items: installers.sorted { $0.sizeBytes > $1.sizeBytes })]
+                        let backups = await scanIOSBackups(
+                            in: home.appendingPathComponent("Library/Application Support/MobileSync/Backup", isDirectory: true),
+                            excludedPaths: excludedPaths
+                        )
+                        return [
+                            CleanCategoryGroup(kind: .oldInstallers, items: installers.sorted { $0.sizeBytes > $1.sizeBytes }),
+                            CleanCategoryGroup(kind: .iosBackups, items: backups.sorted { $0.sizeBytes > $1.sizeBytes })
+                        ]
                     }
                     for await batch in group {
                         if Task.isCancelled { break }
@@ -860,6 +874,8 @@ public enum SystemScanner {
             ("HuggingFace Model Cache", ".cache/huggingface", "Local ML models · opt-in"),
             ("Ollama Local Models", ".ollama/models", "Local LLM weights · opt-in"),
             ("Docker Desktop Disk Image", "Library/Containers/com.docker.docker/Data/vms", "Stop Docker before cleaning"),
+            ("Podman Machine VM Images", ".local/share/containers/podman/machine", "Stop Podman machine before cleaning"),
+            ("Podman Local Storage", ".local/share/containers/storage", "Podman container storage · opt-in"),
             ("OrbStack VM Data", "OrbStack", "Local Linux/Docker VMs · opt-in"),
             ("Android Emulator System Images", "Library/Android/sdk/system-images", "AVD images · opt-in")
         ]

@@ -20,6 +20,7 @@ public final class CleanupStore {
     public var toolchainTools: [DevToolchainToolStatus] = []
     public var simulatorRuntimes: [SimulatorRuntimeItem] = []
     public var dockerOverview: DockerOverview = .empty
+    public var podmanOverview: DockerOverview = .empty(engine: .podman)
     public var localLLMOverview: LocalLLMOverview = .empty
     public var runningToolchainAction: DevToolchainActionKind?
     public var deletingRuntimeID: String?
@@ -36,7 +37,7 @@ public final class CleanupStore {
     public var fdaBannerDismissed: Bool = false
 
     private var smartCareTask: Task<Void, Never>?
-    private var devJunkTask: Task<([CleanCategoryGroup], [DevToolchainToolStatus], [SimulatorRuntimeItem], DockerOverview, LocalLLMOverview), Never>?
+    private var devJunkTask: Task<([CleanCategoryGroup], [DevToolchainToolStatus], [SimulatorRuntimeItem], DockerOverview, DockerOverview, LocalLLMOverview), Never>?
 
     public init() {
         hasFullDiskAccess = SystemScanner.hasFullDiskAccess()
@@ -95,7 +96,7 @@ public final class CleanupStore {
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
             var byKind: [CleanCategoryKind: CleanCategoryGroup] = [:]
-            let order: [CleanCategoryKind] = [.userCaches, .browserCaches, .systemLogs, .mailAndQuickLook, .trashBin, .oldInstallers]
+            let order: [CleanCategoryKind] = [.userCaches, .browserCaches, .systemLogs, .crashReports, .mailAndQuickLook, .trashBin, .oldInstallers, .iosBackups]
 
             for await group in stream {
                 if Task.isCancelled {
@@ -131,10 +132,10 @@ public final class CleanupStore {
             async let groups = SystemScanner.scanDeveloperJunk(projectRoots: roots, excludedPaths: exclusions)
             let inspect = DevToolchainService.inspectToolsAndRuntimes()
             let llms = LocalLLMService.inspectAll(excludedPaths: exclusions)
-            return (await groups, inspect.tools, inspect.runtimes, inspect.docker, llms)
+            return (await groups, inspect.tools, inspect.runtimes, inspect.docker, inspect.podman, llms)
         }
         devJunkTask = task
-        let (results, tools, runtimes, docker, llms) = await task.value
+        let (results, tools, runtimes, docker, podman, llms) = await task.value
         guard !task.isCancelled else {
             isScanningDevJunk = false
             return
@@ -144,6 +145,7 @@ public final class CleanupStore {
         toolchainTools = tools
         simulatorRuntimes = runtimes
         dockerOverview = docker
+        podmanOverview = podman
         localLLMOverview = llms
         hasScannedDevJunk = true
         isScanningDevJunk = false
@@ -200,14 +202,19 @@ public final class CleanupStore {
         }.value
         toolchainTools = inspected.tools
         dockerOverview = inspected.docker
+        podmanOverview = inspected.podman
     }
 
-    public func removeDockerImage(_ image: DockerImageItem) async -> (success: Bool, message: String)? {
+    public func containerBusyKey(engine: ContainerEngineKind, id: String) -> String {
+        "\(engine.rawValue):\(id)"
+    }
+
+    public func removeDockerImage(_ image: DockerImageItem, engine: ContainerEngineKind = .docker) async -> (success: Bool, message: String)? {
         guard busyDockerID == nil else { return nil }
-        busyDockerID = image.id
+        busyDockerID = containerBusyKey(engine: engine, id: image.id)
         let id = image.id
         let res = await Task.detached(priority: .userInitiated) {
-            DevToolchainService.removeDockerImage(id: id)
+            DevToolchainService.removeDockerImage(id: id, engine: engine)
         }.value
         busyDockerID = nil
         if res.success {
@@ -216,12 +223,12 @@ public final class CleanupStore {
         return res
     }
 
-    public func stopOrKillDockerContainer(_ container: DockerContainerItem, forceKill: Bool) async -> (success: Bool, message: String)? {
+    public func stopOrKillDockerContainer(_ container: DockerContainerItem, forceKill: Bool, engine: ContainerEngineKind = .docker) async -> (success: Bool, message: String)? {
         guard busyDockerID == nil else { return nil }
-        busyDockerID = container.id
+        busyDockerID = containerBusyKey(engine: engine, id: container.id)
         let id = container.id
         let res = await Task.detached(priority: .userInitiated) {
-            DevToolchainService.stopOrKillDockerContainer(id: id, forceKill: forceKill)
+            DevToolchainService.stopOrKillDockerContainer(id: id, forceKill: forceKill, engine: engine)
         }.value
         busyDockerID = nil
         if res.success {
@@ -230,12 +237,12 @@ public final class CleanupStore {
         return res
     }
 
-    public func removeDockerContainer(_ container: DockerContainerItem) async -> (success: Bool, message: String)? {
+    public func removeDockerContainer(_ container: DockerContainerItem, engine: ContainerEngineKind = .docker) async -> (success: Bool, message: String)? {
         guard busyDockerID == nil else { return nil }
-        busyDockerID = container.id
+        busyDockerID = containerBusyKey(engine: engine, id: container.id)
         let id = container.id
         let res = await Task.detached(priority: .userInitiated) {
-            DevToolchainService.removeDockerContainer(id: id)
+            DevToolchainService.removeDockerContainer(id: id, engine: engine)
         }.value
         busyDockerID = nil
         if res.success {
@@ -244,12 +251,12 @@ public final class CleanupStore {
         return res
     }
 
-    public func removeDockerVolume(_ volume: DockerVolumeItem) async -> (success: Bool, message: String)? {
+    public func removeDockerVolume(_ volume: DockerVolumeItem, engine: ContainerEngineKind = .docker) async -> (success: Bool, message: String)? {
         guard busyDockerID == nil else { return nil }
-        busyDockerID = volume.name
+        busyDockerID = containerBusyKey(engine: engine, id: volume.name)
         let name = volume.name
         let res = await Task.detached(priority: .userInitiated) {
-            DevToolchainService.removeDockerVolume(name: name)
+            DevToolchainService.removeDockerVolume(name: name, engine: engine)
         }.value
         busyDockerID = nil
         if res.success {
@@ -258,11 +265,11 @@ public final class CleanupStore {
         return res
     }
 
-    public func pruneUnusedDockerVolumes() async -> (success: Bool, message: String, reclaimedBytes: Int64)? {
+    public func pruneUnusedDockerVolumes(engine: ContainerEngineKind = .docker) async -> (success: Bool, message: String, reclaimedBytes: Int64)? {
         guard !isPruningDockerVolumes else { return nil }
         isPruningDockerVolumes = true
         let res = await Task.detached(priority: .userInitiated) {
-            DevToolchainService.pruneUnusedDockerVolumes()
+            DevToolchainService.pruneUnusedDockerVolumes(engine: engine)
         }.value
         isPruningDockerVolumes = false
         if res.success {

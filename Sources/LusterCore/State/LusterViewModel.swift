@@ -246,8 +246,8 @@ public final class LusterViewModel {
         }
     }
 
-    public func removeDockerImage(_ image: DockerImageItem) async {
-        guard let res = await cleanup.removeDockerImage(image) else { return }
+    public func removeDockerImage(_ image: DockerImageItem, engine: ContainerEngineKind = .docker) async {
+        guard let res = await cleanup.removeDockerImage(image, engine: engine) else { return }
         telemetry.refreshStorage()
         if res.success {
             if image.sizeBytes > 0 {
@@ -255,28 +255,28 @@ public final class LusterViewModel {
                     permanentBytes: image.sizeBytes,
                     trashedBytes: 0,
                     count: 1,
-                    summary: "Docker Image · \(image.displayName)"
+                    summary: "\(engine.title) Image · \(image.displayName)"
                 )
             }
             if prefs.soundEnabled { audio.playChime(bright: true) }
             showBanner("Removed \(image.displayName) (\(ByteFormat.string(image.sizeBytes)))")
         } else {
-            showBanner("Docker notice: \(res.message)")
+            showBanner("\(engine.title) notice: \(res.message)")
         }
     }
 
-    public func stopOrKillDockerContainer(_ container: DockerContainerItem, forceKill: Bool) async {
-        guard let res = await cleanup.stopOrKillDockerContainer(container, forceKill: forceKill) else { return }
+    public func stopOrKillDockerContainer(_ container: DockerContainerItem, forceKill: Bool, engine: ContainerEngineKind = .docker) async {
+        guard let res = await cleanup.stopOrKillDockerContainer(container, forceKill: forceKill, engine: engine) else { return }
         if res.success {
             if prefs.soundEnabled { audio.playChime(bright: false) }
-            showBanner(forceKill ? "Killed container \(container.name)" : "Stopped container \(container.name)")
+            showBanner(forceKill ? "Killed \(engine.title) container \(container.name)" : "Stopped \(engine.title) container \(container.name)")
         } else {
-            showBanner("Docker notice: \(res.message)")
+            showBanner("\(engine.title) notice: \(res.message)")
         }
     }
 
-    public func removeDockerContainer(_ container: DockerContainerItem) async {
-        guard let res = await cleanup.removeDockerContainer(container) else { return }
+    public func removeDockerContainer(_ container: DockerContainerItem, engine: ContainerEngineKind = .docker) async {
+        guard let res = await cleanup.removeDockerContainer(container, engine: engine) else { return }
         telemetry.refreshStorage()
         if res.success {
             if container.sizeBytes > 0 {
@@ -284,18 +284,18 @@ public final class LusterViewModel {
                     permanentBytes: container.sizeBytes,
                     trashedBytes: 0,
                     count: 1,
-                    summary: "Docker Container · \(container.name)"
+                    summary: "\(engine.title) Container · \(container.name)"
                 )
             }
             if prefs.soundEnabled { audio.playChime(bright: true) }
-            showBanner("Removed container \(container.name)")
+            showBanner("Removed \(engine.title) container \(container.name)")
         } else {
-            showBanner("Docker notice: \(res.message)")
+            showBanner("\(engine.title) notice: \(res.message)")
         }
     }
 
-    public func removeDockerVolume(_ volume: DockerVolumeItem) async {
-        guard let res = await cleanup.removeDockerVolume(volume) else { return }
+    public func removeDockerVolume(_ volume: DockerVolumeItem, engine: ContainerEngineKind = .docker) async {
+        guard let res = await cleanup.removeDockerVolume(volume, engine: engine) else { return }
         telemetry.refreshStorage()
         if res.success {
             if volume.sizeBytes > 0 {
@@ -303,18 +303,18 @@ public final class LusterViewModel {
                     permanentBytes: volume.sizeBytes,
                     trashedBytes: 0,
                     count: 1,
-                    summary: "Docker Volume · \(volume.name)"
+                    summary: "\(engine.title) Volume · \(volume.name)"
                 )
             }
             if prefs.soundEnabled { audio.playChime(bright: true) }
-            showBanner("Removed Docker volume \(volume.name)")
+            showBanner("Removed \(engine.title) volume \(volume.name)")
         } else {
-            showBanner("Docker notice: \(res.message)")
+            showBanner("\(engine.title) notice: \(res.message)")
         }
     }
 
-    public func pruneUnusedDockerVolumes() async {
-        guard let res = await cleanup.pruneUnusedDockerVolumes() else { return }
+    public func pruneUnusedDockerVolumes(engine: ContainerEngineKind = .docker) async {
+        guard let res = await cleanup.pruneUnusedDockerVolumes(engine: engine) else { return }
         telemetry.refreshStorage()
         if res.success {
             if res.reclaimedBytes > 0 {
@@ -322,13 +322,13 @@ public final class LusterViewModel {
                     permanentBytes: res.reclaimedBytes,
                     trashedBytes: 0,
                     count: 1,
-                    summary: "Docker Unused Volumes"
+                    summary: "\(engine.title) Unused Volumes"
                 )
             }
             if prefs.soundEnabled { audio.playChime(bright: true) }
             showBanner(res.message)
         } else {
-            showBanner("Docker notice: \(res.message)")
+            showBanner("\(engine.title) notice: \(res.message)")
         }
     }
 

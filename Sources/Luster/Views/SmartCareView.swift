@@ -13,9 +13,10 @@ struct JunkCleanupStudioView: View {
     @State private var runtimeToDelete: SimulatorRuntimeItem?
     @State private var showRuntimesExpanded = false
     @State private var showDockerExpanded = false
+    @State private var showPodmanExpanded = false
     @State private var showLLMExpanded = false
-    @State private var confirmPruneVolumesAlert = false
-    @State private var volumeToDelete: DockerVolumeItem?
+    @State private var volumePruneEngine: ContainerEngineKind?
+    @State private var volumeToDelete: (volume: DockerVolumeItem, engine: ContainerEngineKind)?
     @State private var llmItemToDelete: LocalLLMItem?
     @State private var showSpotlessCategories = false
 
@@ -65,11 +66,14 @@ struct JunkCleanupStudioView: View {
         selectedItems.contains { $0.category == .trashBin }
     }
 
-    /// Combines file junk + safe dead Docker + dead Local LLM bytes for Dev Mode's hero metric.
+    /// Combines file junk + safe dead Docker/Podman + dead Local LLM bytes for Dev Mode's hero metric.
     private var heroDisplayBytes: Int64 {
         if selectedBytes > 0 { return selectedBytes }
         if isDevMode {
-            return totalBytes + vm.cleanup.dockerOverview.safeDeadReclaimableBytes + vm.cleanup.localLLMOverview.deadBytes
+            return totalBytes
+                + vm.cleanup.dockerOverview.safeDeadReclaimableBytes
+                + vm.cleanup.podmanOverview.safeDeadReclaimableBytes
+                + vm.cleanup.localLLMOverview.deadBytes
         }
         return totalBytes
     }
@@ -124,7 +128,12 @@ struct JunkCleanupStudioView: View {
                         .padding(.horizontal, 28)
 
                     if isDevMode && vm.cleanup.dockerOverview.isDaemonRunning {
-                        dockerInspectorSection
+                        containerInspectorSection(vm.cleanup.dockerOverview, isExpanded: $showDockerExpanded)
+                            .padding(.horizontal, 28)
+                    }
+
+                    if isDevMode && vm.cleanup.podmanOverview.isDaemonRunning {
+                        containerInspectorSection(vm.cleanup.podmanOverview, isExpanded: $showPodmanExpanded)
                             .padding(.horizontal, 28)
                     }
 
@@ -226,29 +235,39 @@ struct JunkCleanupStudioView: View {
                 Text("Permanently remove \(rt.displayName) (\(ByteFormat.string(rt.sizeBytes))) via xcrun simctl runtime delete? You can re-download it from Xcode Settings anytime.")
             }
         }
-        .alert("Prune Unused Docker Volumes?", isPresented: $confirmPruneVolumesAlert) {
-            Button("Cancel", role: .cancel) {}
+        .alert(
+            "Prune Unused \(volumePruneEngine?.title ?? "Container") Volumes?",
+            isPresented: Binding(
+                get: { volumePruneEngine != nil },
+                set: { if !$0 { volumePruneEngine = nil } }
+            ),
+            presenting: volumePruneEngine
+        ) { engine in
+            Button("Cancel", role: .cancel) { volumePruneEngine = nil }
             Button("Prune Volumes", role: .destructive) {
-                Task { await vm.pruneUnusedDockerVolumes() }
+                let target = engine
+                volumePruneEngine = nil
+                Task { await vm.pruneUnusedDockerVolumes(engine: target) }
             }
-        } message: {
-            Text("Unused Docker volumes may still hold local database or app state (such as Postgres or Redis data). This permanently removes all volumes not attached to a container.")
+        } message: { engine in
+            Text("Unused \(engine.title) volumes may still hold local database or app state (such as Postgres or Redis data). This permanently removes all volumes not attached to a container.")
         }
-        .alert("Delete Docker Volume?", isPresented: Binding(
-            get: { volumeToDelete != nil },
-            set: { if !$0 { volumeToDelete = nil } }
-        )) {
+        .alert(
+            "Delete \(volumeToDelete?.engine.title ?? "Container") Volume?",
+            isPresented: Binding(
+                get: { volumeToDelete != nil },
+                set: { if !$0 { volumeToDelete = nil } }
+            ),
+            presenting: volumeToDelete
+        ) { target in
             Button("Cancel", role: .cancel) { volumeToDelete = nil }
             Button("Delete Volume", role: .destructive) {
-                if let vol = volumeToDelete {
-                    volumeToDelete = nil
-                    Task { await vm.removeDockerVolume(vol) }
-                }
+                let pair = target
+                volumeToDelete = nil
+                Task { await vm.removeDockerVolume(pair.volume, engine: pair.engine) }
             }
-        } message: {
-            if let vol = volumeToDelete {
-                Text("Permanently delete Docker volume “\(vol.name)” (\(ByteFormat.string(vol.sizeBytes)))? Volumes may contain database or app data.")
-            }
+        } message: { target in
+            Text("Permanently delete \(target.engine.title) volume “\(target.volume.name)” (\(ByteFormat.string(target.volume.sizeBytes)))? Volumes may contain database or app data.")
         }
         .alert("Remove Local LLM Model?", isPresented: Binding(
             get: { llmItemToDelete != nil },
@@ -560,12 +579,13 @@ struct JunkCleanupStudioView: View {
     private var smartCareInsightsSection: some View {
         let devReclaimable = vm.cleanup.devJunkTotalBytes
             + vm.cleanup.dockerOverview.safeDeadReclaimableBytes
+            + vm.cleanup.podmanOverview.safeDeadReclaimableBytes
             + vm.cleanup.localLLMOverview.deadBytes
         let devSubtitle: String = vm.cleanup.hasScannedDevJunk
             ? (devReclaimable > 0
-                ? "\(ByteFormat.string(devReclaimable)) reclaimable across Docker, Local LLMs, Xcode & project builds"
-                : "Developer toolchains, Docker & local LLM stores look spotless")
-            : "Inspect Docker dead images, Ollama orphan blobs, Xcode DerivedData & stale builds"
+                ? "\(ByteFormat.string(devReclaimable)) reclaimable across Docker, Podman, Local LLMs, Xcode & project builds"
+                : "Developer toolchains, containers & local LLM stores look spotless")
+            : "Inspect Docker & Podman images, Ollama orphan blobs, Xcode DerivedData & stale builds"
 
         let dupBytes = vm.spaceLens.duplicatesTotalReclaimableBytes
         let lensSubtitle: String = vm.spaceLens.hasScannedDuplicates && dupBytes > 0
@@ -609,7 +629,7 @@ struct JunkCleanupStudioView: View {
             insightRow(
                 icon: "hammer",
                 iconTint: devReclaimable > 0 ? palette.amber : palette.slate,
-                title: "Developer Junk, Docker & Local LLMs",
+                title: "Developer Junk, Containers & Local LLMs",
                 subtitle: devSubtitle,
                 badge: devReclaimable > 0 ? ByteFormat.string(devReclaimable) : nil,
                 badgeTint: palette.amber,
@@ -1181,41 +1201,43 @@ struct JunkCleanupStudioView: View {
         }
     }
 
-    // MARK: - Dev Mode: Docker Engine / OrbStack / Colima Inspector
+    // MARK: - Dev Mode: Unified Docker & Podman Container Inspector
 
-    private var dockerInspectorSection: some View {
-        let docker = vm.cleanup.dockerOverview
+    private func containerInspectorSection(_ overview: DockerOverview, isExpanded: Binding<Bool>) -> some View {
+        let engine = overview.engine
+        let engineTint = engine == .podman ? palette.plum : palette.slate
+        let engineIcon = engine == .podman ? "shippingbox.circle" : "cube.box"
 
         return VStack(spacing: 0) {
             Button {
-                withAnimation(.easeOut(duration: 0.16)) { showDockerExpanded.toggle() }
+                withAnimation(.easeOut(duration: 0.16)) { isExpanded.wrappedValue.toggle() }
             } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: "cube.box")
+                    Image(systemName: engineIcon)
                         .font(.system(size: 13))
-                        .foregroundStyle(palette.slate)
+                        .foregroundStyle(engineTint)
                         .frame(width: 22)
 
                     VStack(alignment: .leading, spacing: 1.5) {
                         HStack(spacing: 6) {
-                            Text("Docker Inspector")
+                            Text(engine.inspectorTitle)
                                 .font(.system(size: 13, weight: .medium))
                                 .foregroundStyle(palette.inkPrimary)
-                            StudioStampBadge(text: docker.runtimeLabel.uppercased(), tint: palette.slate)
-                            if docker.runningContainers.count > 0 {
-                                StudioStampBadge(text: "\(docker.runningContainers.count) RUNNING", tint: palette.sage)
+                            StudioStampBadge(text: overview.runtimeLabel.uppercased(), tint: engineTint)
+                            if overview.runningContainers.count > 0 {
+                                StudioStampBadge(text: "\(overview.runningContainers.count) RUNNING", tint: palette.sage)
                             }
                         }
-                        Text("\(ByteFormat.count(docker.images.count, singular: "image")) · \(ByteFormat.count(docker.containers.count, singular: "container")) · \(ByteFormat.count(docker.volumes.count, singular: "volume")) · \(ByteFormat.string(docker.totalReclaimableBytes)) reclaimable")
+                        Text("\(ByteFormat.count(overview.images.count, singular: "image")) · \(ByteFormat.count(overview.containers.count, singular: "container")) · \(ByteFormat.count(overview.volumes.count, singular: "volume")) · \(ByteFormat.string(overview.totalReclaimableBytes)) reclaimable")
                             .font(.system(size: 10.5))
                             .foregroundStyle(palette.inkSecondary)
                             .lineLimit(1)
                     }
                     Spacer()
-                    Text(ByteFormat.string(docker.totalUsedBytes))
+                    Text(ByteFormat.string(overview.totalUsedBytes))
                         .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                         .foregroundStyle(palette.inkPrimary)
-                    Image(systemName: showDockerExpanded ? "chevron.up" : "chevron.down")
+                    Image(systemName: isExpanded.wrappedValue ? "chevron.up" : "chevron.down")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(palette.inkTertiary)
                         .frame(width: 18)
@@ -1226,11 +1248,11 @@ struct JunkCleanupStudioView: View {
             .buttonStyle(.plain)
             .studioLedgerRow(palette: palette)
 
-            if showDockerExpanded {
+            if isExpanded.wrappedValue {
                 VStack(alignment: .leading, spacing: 10) {
-                    if !docker.diskSummary.isEmpty {
+                    if !overview.diskSummary.isEmpty {
                         HStack(spacing: 0) {
-                            ForEach(Array(docker.diskSummary.enumerated()), id: \.element.id) { idx, row in
+                            ForEach(Array(overview.diskSummary.enumerated()), id: \.element.id) { idx, row in
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(row.type.uppercased())
                                         .font(.system(size: 8, weight: .semibold, design: .monospaced))
@@ -1246,7 +1268,7 @@ struct JunkCleanupStudioView: View {
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 7)
 
-                                if idx < docker.diskSummary.count - 1 {
+                                if idx < overview.diskSummary.count - 1 {
                                     Rectangle().fill(palette.hairline).frame(width: 0.75)
                                 }
                             }
@@ -1254,26 +1276,26 @@ struct JunkCleanupStudioView: View {
                         .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(palette.hairline, lineWidth: 0.8))
                     }
 
-                    if !docker.containers.isEmpty {
-                        dockerSubheader("CONTAINERS (\(docker.containers.count))")
-                        ForEach(docker.containers) { c in dockerContainerRow(c) }
+                    if !overview.containers.isEmpty {
+                        dockerSubheader("CONTAINERS (\(overview.containers.count))")
+                        ForEach(overview.containers) { c in dockerContainerRow(c, engine: engine) }
                     }
 
-                    if !docker.images.isEmpty {
-                        dockerSubheader("IMAGES (\(docker.images.count))")
-                        ForEach(docker.images) { img in dockerImageRow(img) }
+                    if !overview.images.isEmpty {
+                        dockerSubheader("IMAGES (\(overview.images.count))")
+                        ForEach(overview.images) { img in dockerImageRow(img, engine: engine) }
                     }
 
-                    if !docker.volumes.isEmpty {
+                    if !overview.volumes.isEmpty {
                         HStack {
                             HStack(spacing: 6) {
-                                dockerSubheader("VOLUMES (\(docker.volumes.count))")
+                                dockerSubheader("VOLUMES (\(overview.volumes.count))")
                                 StudioStampBadge(text: "OPT-IN · MAY HOLD DB DATA", tint: palette.amber)
                             }
                             Spacer()
-                            if !docker.unusedVolumes.isEmpty {
+                            if !overview.unusedVolumes.isEmpty {
                                 Button(vm.cleanup.isPruningDockerVolumes ? "Pruning…" : "Prune Unused Volumes") {
-                                    confirmPruneVolumesAlert = true
+                                    volumePruneEngine = engine
                                 }
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(palette.amber)
@@ -1284,11 +1306,11 @@ struct JunkCleanupStudioView: View {
                                 .disabled(vm.cleanup.isPruningDockerVolumes)
                             }
                         }
-                        ForEach(docker.volumes) { vol in dockerVolumeRow(vol) }
+                        ForEach(overview.volumes) { vol in dockerVolumeRow(vol, engine: engine) }
                     }
 
-                    if !docker.hasInspectableItems {
-                        Text("Docker is spotless — 0 images, 0 containers, and 0 volumes.")
+                    if !overview.hasInspectableItems {
+                        Text("\(engine.title) is spotless — 0 images, 0 containers, and 0 volumes.")
                             .font(.system(size: 11.5, design: .serif))
                             .italic()
                             .foregroundStyle(palette.inkTertiary)
@@ -1309,8 +1331,9 @@ struct JunkCleanupStudioView: View {
             .foregroundStyle(palette.inkTertiary)
     }
 
-    private func dockerContainerRow(_ c: DockerContainerItem) -> some View {
-        HStack(spacing: 8) {
+    private func dockerContainerRow(_ c: DockerContainerItem, engine: ContainerEngineKind) -> some View {
+        let busyKey = vm.cleanup.containerBusyKey(engine: engine, id: c.id)
+        return HStack(spacing: 8) {
             Circle()
                 .fill(c.isRunning ? palette.sage : palette.inkTertiary)
                 .frame(width: 6, height: 6)
@@ -1330,34 +1353,35 @@ struct JunkCleanupStudioView: View {
                     .font(.system(size: 10.5, design: .monospaced))
                     .foregroundStyle(palette.inkSecondary)
             }
-            if vm.cleanup.busyDockerID == c.id {
+            if vm.cleanup.busyDockerID == busyKey {
                 StudioOrbIndicator(kind: .cleaning, palette: palette, size: 18, enabled: vm.prefs.subtleMotionEnabled)
             } else if c.isRunning {
-                Button("Stop") { Task { await vm.stopOrKillDockerContainer(c, forceKill: false) } }
+                Button("Stop") { Task { await vm.stopOrKillDockerContainer(c, forceKill: false, engine: engine) } }
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(palette.amber)
                     .padding(.horizontal, 7).padding(.vertical, 2.5)
                     .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(palette.amber.opacity(0.45), lineWidth: 0.75))
                     .buttonStyle(.plain)
-                Button("Kill") { Task { await vm.stopOrKillDockerContainer(c, forceKill: true) } }
+                Button("Kill") { Task { await vm.stopOrKillDockerContainer(c, forceKill: true, engine: engine) } }
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(palette.terracotta)
                     .padding(.horizontal, 7).padding(.vertical, 2.5)
                     .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(palette.terracotta.opacity(0.45), lineWidth: 0.75))
                     .buttonStyle(.plain)
             } else {
-                Button { Task { await vm.removeDockerContainer(c) } } label: {
+                Button { Task { await vm.removeDockerContainer(c, engine: engine) } } label: {
                     Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(palette.terracotta).frame(width: 22, height: 22)
                 }
                 .buttonStyle(.plain)
-                .help("Remove stopped container")
+                .help("Remove stopped \(engine.title) container")
             }
         }
         .padding(.vertical, 3)
     }
 
-    private func dockerImageRow(_ img: DockerImageItem) -> some View {
-        HStack(spacing: 8) {
+    private func dockerImageRow(_ img: DockerImageItem, engine: ContainerEngineKind) -> some View {
+        let busyKey = vm.cleanup.containerBusyKey(engine: engine, id: img.id)
+        return HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     Text(img.displayName)
@@ -1370,7 +1394,7 @@ struct JunkCleanupStudioView: View {
                         StudioStampBadge(text: "IN USE", tint: palette.sage)
                     }
                 }
-                Text("\(img.shortID) · \(img.createdSince)")
+                Text("\(img.shortID)\(img.createdSince.isEmpty ? "" : " · \(img.createdSince)")")
                     .font(.system(size: 9.5, design: .monospaced))
                     .foregroundStyle(palette.inkTertiary)
             }
@@ -1378,21 +1402,22 @@ struct JunkCleanupStudioView: View {
             Text(ByteFormat.string(img.sizeBytes))
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(palette.inkSecondary)
-            if vm.cleanup.busyDockerID == img.id {
+            if vm.cleanup.busyDockerID == busyKey {
                 StudioOrbIndicator(kind: .cleaning, palette: palette, size: 18, enabled: vm.prefs.subtleMotionEnabled)
             } else if !img.isInUse {
-                Button { Task { await vm.removeDockerImage(img) } } label: {
+                Button { Task { await vm.removeDockerImage(img, engine: engine) } } label: {
                     Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(palette.terracotta).frame(width: 22, height: 22)
                 }
                 .buttonStyle(.plain)
-                .help("Remove unused Docker image (docker rmi)")
+                .help("Remove unused \(engine.title) image (\(engine.cliName) rmi)")
             }
         }
         .padding(.vertical, 3)
     }
 
-    private func dockerVolumeRow(_ vol: DockerVolumeItem) -> some View {
-        HStack(spacing: 8) {
+    private func dockerVolumeRow(_ vol: DockerVolumeItem, engine: ContainerEngineKind) -> some View {
+        let busyKey = vm.cleanup.containerBusyKey(engine: engine, id: vol.name)
+        return HStack(spacing: 8) {
             Text(vol.name)
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(palette.inkPrimary)
@@ -1405,14 +1430,14 @@ struct JunkCleanupStudioView: View {
             Text(ByteFormat.string(vol.sizeBytes))
                 .font(.system(size: 10.5, design: .monospaced))
                 .foregroundStyle(palette.inkSecondary)
-            if vm.cleanup.busyDockerID == vol.name {
+            if vm.cleanup.busyDockerID == busyKey {
                 StudioOrbIndicator(kind: .cleaning, palette: palette, size: 18, enabled: vm.prefs.subtleMotionEnabled)
             } else if !vol.isInUse {
-                Button { volumeToDelete = vol } label: {
+                Button { volumeToDelete = (vol, engine) } label: {
                     Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(palette.terracotta).frame(width: 22, height: 22)
                 }
                 .buttonStyle(.plain)
-                .help("Delete unused Docker volume…")
+                .help("Delete unused \(engine.title) volume…")
             }
         }
         .padding(.vertical, 2.5)

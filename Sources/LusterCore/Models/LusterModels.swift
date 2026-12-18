@@ -452,11 +452,35 @@ public struct CleanCategoryGroup: Identifiable, Sendable {
 
 // MARK: - Developer Toolchain Pruners & Simulator Runtimes
 
+public enum ContainerEngineKind: String, CaseIterable, Identifiable, Hashable, Sendable {
+    case docker
+    case podman
+
+    public var id: String { rawValue }
+
+    public var cliName: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .docker: "Docker"
+        case .podman: "Podman"
+        }
+    }
+
+    public var inspectorTitle: String {
+        switch self {
+        case .docker: "Docker Inspector"
+        case .podman: "Podman Inspector"
+        }
+    }
+}
+
 public enum DevToolchainActionKind: String, CaseIterable, Identifiable, Sendable {
     case simctlDeleteUnavailable
     case brewCleanup
     case pnpmStorePrune
     case dockerPruneDead
+    case podmanPruneDead
 
     public var id: String { rawValue }
 
@@ -466,6 +490,7 @@ public enum DevToolchainActionKind: String, CaseIterable, Identifiable, Sendable
         case .brewCleanup: "Homebrew Cleanup"
         case .pnpmStorePrune: "pnpm Store Prune"
         case .dockerPruneDead: "Prune Dead Docker"
+        case .podmanPruneDead: "Prune Dead Podman"
         }
     }
 
@@ -475,6 +500,7 @@ public enum DevToolchainActionKind: String, CaseIterable, Identifiable, Sendable
         case .brewCleanup: "brew cleanup --prune=all -s"
         case .pnpmStorePrune: "pnpm store prune (safe hardlink GC)"
         case .dockerPruneDead: "Stopped containers, <none> images & build cache"
+        case .podmanPruneDead: "Stopped Podman containers, <none> images & build cache"
         }
     }
 
@@ -484,6 +510,7 @@ public enum DevToolchainActionKind: String, CaseIterable, Identifiable, Sendable
         case .brewCleanup: "mug.fill"
         case .pnpmStorePrune: "shippingbox"
         case .dockerPruneDead: "cube.box"
+        case .podmanPruneDead: "shippingbox.circle"
         }
     }
 }
@@ -638,6 +665,7 @@ public struct DockerVolumeItem: Identifiable, Hashable, Sendable {
 }
 
 public struct DockerOverview: Sendable {
+    public let engine: ContainerEngineKind
     public let isCLIInstalled: Bool
     public let isDaemonRunning: Bool
     public let runtimeLabel: String
@@ -647,6 +675,7 @@ public struct DockerOverview: Sendable {
     public let volumes: [DockerVolumeItem]
 
     public init(
+        engine: ContainerEngineKind = .docker,
         isCLIInstalled: Bool,
         isDaemonRunning: Bool,
         runtimeLabel: String,
@@ -655,6 +684,7 @@ public struct DockerOverview: Sendable {
         containers: [DockerContainerItem],
         volumes: [DockerVolumeItem]
     ) {
+        self.engine = engine
         self.isCLIInstalled = isCLIInstalled
         self.isDaemonRunning = isDaemonRunning
         self.runtimeLabel = runtimeLabel
@@ -664,15 +694,20 @@ public struct DockerOverview: Sendable {
         self.volumes = volumes
     }
 
-    public static let empty = DockerOverview(
-        isCLIInstalled: false,
-        isDaemonRunning: false,
-        runtimeLabel: "Docker",
-        diskSummary: [],
-        images: [],
-        containers: [],
-        volumes: []
-    )
+    public static func empty(engine: ContainerEngineKind) -> DockerOverview {
+        DockerOverview(
+            engine: engine,
+            isCLIInstalled: false,
+            isDaemonRunning: false,
+            runtimeLabel: engine.title,
+            diskSummary: [],
+            images: [],
+            containers: [],
+            volumes: []
+        )
+    }
+
+    public static let empty = DockerOverview.empty(engine: .docker)
 
     public var danglingImageCount: Int { images.filter(\.isDangling).count }
     public var danglingImageBytes: Int64 { images.filter(\.isDangling).reduce(0) { $0 + $1.sizeBytes } }

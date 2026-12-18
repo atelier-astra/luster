@@ -371,6 +371,78 @@ struct AdvancedEnginesTests {
         #expect(overview.unusedVolumes.count == 1)
     }
 
+    @Test("Podman v4/v5 JSON array parser handles df, containers, registry-port images, dangling & volumes")
+    func podmanParsingAndSafeDeadReclaimable() {
+        let podmanDF = """
+        [
+          {"Type":"Images","Total":3,"Active":1,"Size":"1.6GB","Reclaimable":"1.1GB (68%)"},
+          {"Type":"Containers","Total":2,"Active":1,"Size":"180MB","Reclaimable":"95MB (52%)"},
+          {"Type":"Local Volumes","Total":2,"Active":1,"Size":"640MB","Reclaimable":"400MB (62%)"},
+          {"Type":"Build Cache","Total":8,"Active":0,"Size":"900MB","Reclaimable":"900MB (100%)"}
+        ]
+        """
+        let df = DevToolchainService.parsePodmanSystemDF(from: podmanDF)
+        #expect(df.count == 4)
+        #expect(df[0].totalCount == 3)
+        #expect(df[1].reclaimableBytes == 95_000_000)
+        #expect(df[3].reclaimableBytes == 900_000_000)
+
+        let podmanPS = """
+        [
+          {"Id":"aaaa11112222","Names":["api-live"],"Image":"localhost:5000/myapi:v2","State":"running","Status":"Up 4 hours","Size":{"rootFsSize":210000000,"rwSize":45000000}},
+          {"Id":"bbbb33334444","Names":["old-worker"],"Image":"docker.io/library/redis:7","State":"exited","Status":"Exited (0) 3 days ago","Size":{"rootFsSize":140000000,"rwSize":95000000}}
+        ]
+        """
+        let containers = DevToolchainService.parsePodmanContainers(from: podmanPS)
+        #expect(containers.count == 2)
+        #expect(containers[0].name == "api-live" && containers[0].isRunning && containers[0].sizeBytes == 45_000_000)
+        #expect(containers[1].name == "old-worker" && containers[1].isStoppedOrDead && containers[1].sizeBytes == 95_000_000)
+
+        let podmanImages = """
+        [
+          {"Id":"img111122223333","Names":["localhost:5000/myapi:v2"],"Size":500000000,"Created":1735000000,"Containers":1,"Dangling":false},
+          {"Id":"img444455556666","Names":["docker.io/library/postgres:16"],"Size":420000000,"Created":1735000000,"Containers":0,"Dangling":false},
+          {"Id":"img777788889999","Names":[],"Size":680000000,"Created":1735000000,"Containers":0,"Dangling":true}
+        ]
+        """
+        let activeRefs = Set(containers.map { $0.image.lowercased() })
+        let images = DevToolchainService.parsePodmanImages(from: podmanImages, activeContainerImageRefs: activeRefs)
+        #expect(images.count == 3)
+        #expect(images[0].isDangling == true && images[0].sizeBytes == 680_000_000)
+        let apiImg = images.first { $0.id == "img111122223333" }
+        #expect(apiImg?.repository == "localhost:5000/myapi" && apiImg?.tag == "v2" && apiImg?.isInUse == true)
+        let pgImg = images.first { $0.id == "img444455556666" }
+        #expect(pgImg?.repository == "docker.io/library/postgres" && pgImg?.tag == "16" && pgImg?.isInUse == false)
+
+        let podmanVols = """
+        [
+          {"Name":"pg_live","Driver":"local"},
+          {"Name":"scratch_vol","Driver":"local"}
+        ]
+        """
+        let volumes = DevToolchainService.parsePodmanVolumes(
+            from: podmanVols,
+            volumeUsageByName: ["pg_live": (240_000_000, 1), "scratch_vol": (400_000_000, 0)]
+        )
+        #expect(volumes.count == 2)
+        #expect(volumes[0].name == "scratch_vol" && volumes[0].isInUse == false)
+
+        let overview = DockerOverview(
+            engine: .podman,
+            isCLIInstalled: true,
+            isDaemonRunning: true,
+            runtimeLabel: "Podman",
+            diskSummary: df,
+            images: images,
+            containers: containers,
+            volumes: volumes
+        )
+        // Safe dead = stopped containers (95MB) + dangling image (680MB) + build cache (900MB)
+        #expect(overview.safeDeadReclaimableBytes == 95_000_000 + 680_000_000 + 900_000_000)
+        #expect(overview.engine == .podman)
+        #expect(overview.unusedVolumes.count == 1)
+    }
+
     @Test("LocalLLMService detects Ollama orphan blobs, partial pulls, HF incomplete files & preserves shared layers")
     func localLLMDeadWeightsDetectionAndSafeCleanup() throws {
         let fm = FileManager.default

@@ -1,11 +1,12 @@
 import Foundation
 
-/// Safe, official developer CLI toolchain inspector & pruner (`simctl`, `brew`, `pnpm`, `docker` / OrbStack / Colima).
-/// Explicitly resolves Homebrew / user binary paths so it works reliably when launched from `/Applications/Luster.app`.
+/// Safe, official developer CLI toolchain inspector & pruner (`simctl`, `brew`, `pnpm`, `docker` / OrbStack / Colima, `podman`).
+/// Explicitly resolves Homebrew / user / Podman binary paths so it works reliably when launched from `/Applications/Luster.app`.
 public enum DevToolchainService {
     private static let extraBinDirs: [String] = [
         "/opt/homebrew/bin",
         "/usr/local/bin",
+        "/opt/podman/bin",
         "/usr/bin",
         "/bin"
     ]
@@ -29,12 +30,14 @@ public enum DevToolchainService {
     public static func inspectToolsAndRuntimes() -> (
         tools: [DevToolchainToolStatus],
         runtimes: [SimulatorRuntimeItem],
-        docker: DockerOverview
+        docker: DockerOverview,
+        podman: DockerOverview
     ) {
         let xcrunPath = resolveExecutable("xcrun")
         let brewPath = resolveExecutable("brew")
         let pnpmPath = resolveExecutable("pnpm")
         let docker = inspectDocker()
+        let podman = inspectPodman()
 
         var unavailableCount = 0
         var runtimes: [SimulatorRuntimeItem] = []
@@ -44,22 +47,22 @@ public enum DevToolchainService {
             runtimes = listSimulatorRuntimes(xcrunPath: xcrunPath)
         }
 
-        let dockerBadge: String = {
-            guard docker.isCLIInstalled else { return "Not installed" }
-            guard docker.isDaemonRunning else { return "Daemon stopped" }
-            if docker.safeDeadReclaimableBytes >= 1_000_000 {
-                return "\(ByteFormat.string(docker.safeDeadReclaimableBytes)) dead"
+        func badge(for overview: DockerOverview, stoppedLabel: String) -> String {
+            guard overview.isCLIInstalled else { return "Not installed" }
+            guard overview.isDaemonRunning else { return stoppedLabel }
+            if overview.safeDeadReclaimableBytes >= 1_000_000 {
+                return "\(ByteFormat.string(overview.safeDeadReclaimableBytes)) dead"
             }
-            if docker.stoppedContainers.count + docker.danglingImageCount > 0 {
-                return "\(docker.stoppedContainers.count + docker.danglingImageCount) dead"
+            if overview.stoppedContainers.count + overview.danglingImageCount > 0 {
+                return "\(overview.stoppedContainers.count + overview.danglingImageCount) dead"
             }
-            if docker.totalReclaimableBytes >= 1_000_000 {
-                return "\(ByteFormat.string(docker.totalReclaimableBytes)) unused"
+            if overview.totalReclaimableBytes >= 1_000_000 {
+                return "\(ByteFormat.string(overview.totalReclaimableBytes)) unused"
             }
-            return "\(docker.runtimeLabel) · Clean"
-        }()
+            return "\(overview.runtimeLabel) · Clean"
+        }
 
-        let tools: [DevToolchainToolStatus] = [
+        var tools: [DevToolchainToolStatus] = [
             DevToolchainToolStatus(
                 kind: .simctlDeleteUnavailable,
                 isAvailable: xcrunPath != nil,
@@ -74,15 +77,30 @@ public enum DevToolchainService {
                 kind: .pnpmStorePrune,
                 isAvailable: pnpmPath != nil,
                 detailBadge: pnpmPath != nil ? "Installed" : "Not installed"
-            ),
-            DevToolchainToolStatus(
-                kind: .dockerPruneDead,
-                isAvailable: docker.isDaemonRunning,
-                detailBadge: dockerBadge
             )
         ]
 
-        return (tools, runtimes, docker)
+        if docker.isCLIInstalled || !podman.isCLIInstalled {
+            tools.append(
+                DevToolchainToolStatus(
+                    kind: .dockerPruneDead,
+                    isAvailable: docker.isDaemonRunning,
+                    detailBadge: badge(for: docker, stoppedLabel: "Daemon stopped")
+                )
+            )
+        }
+
+        if podman.isCLIInstalled {
+            tools.append(
+                DevToolchainToolStatus(
+                    kind: .podmanPruneDead,
+                    isAvailable: podman.isDaemonRunning,
+                    detailBadge: badge(for: podman, stoppedLabel: "Machine stopped")
+                )
+            )
+        }
+
+        return (tools, runtimes, docker, podman)
     }
 
     // MARK: - Live Docker / OrbStack / Colima Inspection
@@ -141,6 +159,64 @@ public enum DevToolchainService {
         let volumes = volRes.status == 0 ? parseDockerVolumes(from: volRes.stdout, volumeUsageByName: volMeta) : []
 
         return DockerOverview(
+            engine: .docker,
+            isCLIInstalled: true,
+            isDaemonRunning: true,
+            runtimeLabel: runtimeLabel,
+            diskSummary: diskSummary,
+            images: images,
+            containers: containers,
+            volumes: volumes
+        )
+    }
+
+    // MARK: - Live Podman / Podman Machine Inspection
+
+    public static func inspectPodman() -> DockerOverview {
+        guard let podmanPath = resolveExecutable("podman") else {
+            return .empty(engine: .podman)
+        }
+
+        let infoRes = runCommand(
+            executable: podmanPath,
+            arguments: ["info", "--format", "json"],
+            timeoutSeconds: 3.0
+        )
+        let hasDesktopApp = FileManager.default.fileExists(atPath: "/Applications/Podman Desktop.app")
+        let runtimeLabel = hasDesktopApp ? "Podman Desktop" : "Podman"
+
+        guard infoRes.status == 0 else {
+            return DockerOverview(
+                engine: .podman,
+                isCLIInstalled: true,
+                isDaemonRunning: false,
+                runtimeLabel: runtimeLabel,
+                diskSummary: [],
+                images: [],
+                containers: [],
+                volumes: []
+            )
+        }
+
+        let dfRes = runCommand(executable: podmanPath, arguments: ["system", "df", "--format", "json"], timeoutSeconds: 5)
+        let psRes = runCommand(executable: podmanPath, arguments: ["ps", "-a", "--size", "--format", "json"], timeoutSeconds: 5)
+        let imgRes = runCommand(executable: podmanPath, arguments: ["images", "--format", "json"], timeoutSeconds: 5)
+        let volRes = runCommand(executable: podmanPath, arguments: ["volume", "ls", "--format", "json"], timeoutSeconds: 5)
+        let dfVerboseRes = runCommand(executable: podmanPath, arguments: ["system", "df", "-v"], timeoutSeconds: 5)
+
+        let diskSummary = dfRes.status == 0 ? parsePodmanSystemDF(from: dfRes.stdout) : []
+        let containers = psRes.status == 0 ? parsePodmanContainers(from: psRes.stdout) : []
+
+        let activeImageRefs = Set(containers.map { $0.image.lowercased() })
+        let images = imgRes.status == 0
+            ? parsePodmanImages(from: imgRes.stdout, activeContainerImageRefs: activeImageRefs)
+            : []
+
+        let volMeta = dfVerboseRes.status == 0 ? parseDockerDFVerboseVolumes(from: dfVerboseRes.stdout) : [:]
+        let volumes = volRes.status == 0 ? parsePodmanVolumes(from: volRes.stdout, volumeUsageByName: volMeta) : []
+
+        return DockerOverview(
+            engine: .podman,
             isCLIInstalled: true,
             isDaemonRunning: true,
             runtimeLabel: runtimeLabel,
@@ -187,92 +263,103 @@ public enum DevToolchainService {
             return (false, res.stderr.isEmpty ? "pnpm store prune exited with status \(res.status)." : res.stderr, 0)
 
         case .dockerPruneDead:
-            return pruneDeadDocker()
+            return pruneDeadDocker(engine: .docker)
+
+        case .podmanPruneDead:
+            return pruneDeadDocker(engine: .podman)
         }
     }
 
-    /// Safe one-click Docker cleanup: clears stopped containers, dangling `<none>` images, and BuildKit cache.
+    /// Safe one-click container cleanup: clears stopped containers, dangling `<none>` images, and build cache.
     /// Never stops running containers, never deletes tagged images, and never touches local volumes.
-    public static func pruneDeadDocker() -> (success: Bool, message: String, reclaimedBytes: Int64) {
-        guard let docker = resolveExecutable("docker") else {
-            return (false, "Docker CLI is not installed.", 0)
+    public static func pruneDeadDocker(engine: ContainerEngineKind = .docker) -> (success: Bool, message: String, reclaimedBytes: Int64) {
+        guard let cli = resolveExecutable(engine.cliName) else {
+            return (false, "\(engine.title) CLI is not installed.", 0)
         }
 
-        let cRes = runCommand(executable: docker, arguments: ["container", "prune", "-f"], timeoutSeconds: 30)
+        let beforeBytes: Int64 = (engine == .podman) ? inspectPodman().safeDeadReclaimableBytes : 0
+
+        let cRes = runCommand(executable: cli, arguments: ["container", "prune", "-f"], timeoutSeconds: 30)
         guard cRes.status == 0 else {
-            return (false, cRes.stderr.isEmpty ? "Docker daemon may not be running." : cRes.stderr, 0)
+            let fallback = engine == .podman ? "Podman machine may not be running." : "Docker daemon may not be running."
+            return (false, cRes.stderr.isEmpty ? fallback : cRes.stderr, 0)
         }
-        let iRes = runCommand(executable: docker, arguments: ["image", "prune", "-f"], timeoutSeconds: 45)
-        let bRes = runCommand(executable: docker, arguments: ["builder", "prune", "-f"], timeoutSeconds: 45)
+        let iRes = runCommand(executable: cli, arguments: ["image", "prune", "-f"], timeoutSeconds: 45)
+        let bRes = runCommand(executable: cli, arguments: ["builder", "prune", "-f"], timeoutSeconds: 45)
 
-        let reclaimed = extractReclaimedBytes(from: cRes.stdout)
+        var reclaimed = extractReclaimedBytes(from: cRes.stdout)
             + (iRes.status == 0 ? extractReclaimedBytes(from: iRes.stdout) : 0)
             + (bRes.status == 0 ? extractReclaimedBytes(from: bRes.stdout) : 0)
 
-        if reclaimed > 0 {
-            return (true, "Pruned dead containers, dangling images & build cache · freed \(ByteFormat.string(reclaimed))", reclaimed)
+        if engine == .podman && reclaimed == 0 && beforeBytes > 0 {
+            let afterBytes = inspectPodman().safeDeadReclaimableBytes
+            reclaimed = max(0, beforeBytes - afterBytes)
         }
-        return (true, "Docker dead containers, dangling images & build cache are already spotless.", 0)
+
+        if reclaimed > 0 {
+            return (true, "Pruned dead \(engine.title) containers, dangling images & build cache · freed \(ByteFormat.string(reclaimed))", reclaimed)
+        }
+        return (true, "\(engine.title) dead containers, dangling images & build cache are already spotless.", 0)
     }
 
-    public static func removeDockerImage(id: String) -> (success: Bool, message: String) {
-        guard let docker = resolveExecutable("docker") else {
-            return (false, "Docker CLI is not installed.")
+    public static func removeDockerImage(id: String, engine: ContainerEngineKind = .docker) -> (success: Bool, message: String) {
+        guard let cli = resolveExecutable(engine.cliName) else {
+            return (false, "\(engine.title) CLI is not installed.")
         }
-        // Safe removal without `-f`: Docker refuses if an active container depends on the image.
-        let res = runCommand(executable: docker, arguments: ["rmi", id], timeoutSeconds: 30)
+        // Safe removal without `-f`: refuses if an active container depends on the image.
+        let res = runCommand(executable: cli, arguments: ["rmi", id], timeoutSeconds: 30)
         if res.status == 0 {
-            return (true, "Removed Docker image \(id).")
+            return (true, "Removed \(engine.title) image \(id).")
         }
         return (false, res.stderr.isEmpty ? "Could not remove image (may be in use by a container)." : res.stderr)
     }
 
-    public static func stopOrKillDockerContainer(id: String, forceKill: Bool) -> (success: Bool, message: String) {
-        guard let docker = resolveExecutable("docker") else {
-            return (false, "Docker CLI is not installed.")
+    public static func stopOrKillDockerContainer(id: String, forceKill: Bool, engine: ContainerEngineKind = .docker) -> (success: Bool, message: String) {
+        guard let cli = resolveExecutable(engine.cliName) else {
+            return (false, "\(engine.title) CLI is not installed.")
         }
         let args = forceKill ? ["kill", id] : ["stop", "-t", "5", id]
-        let res = runCommand(executable: docker, arguments: args, timeoutSeconds: 20)
+        let res = runCommand(executable: cli, arguments: args, timeoutSeconds: 20)
         if res.status == 0 {
-            return (true, forceKill ? "Killed container \(id)." : "Stopped container \(id).")
+            return (true, forceKill ? "Killed \(engine.title) container \(id)." : "Stopped \(engine.title) container \(id).")
         }
         return (false, res.stderr.isEmpty ? "Could not stop container." : res.stderr)
     }
 
-    public static func removeDockerContainer(id: String) -> (success: Bool, message: String) {
-        guard let docker = resolveExecutable("docker") else {
-            return (false, "Docker CLI is not installed.")
+    public static func removeDockerContainer(id: String, engine: ContainerEngineKind = .docker) -> (success: Bool, message: String) {
+        guard let cli = resolveExecutable(engine.cliName) else {
+            return (false, "\(engine.title) CLI is not installed.")
         }
-        let res = runCommand(executable: docker, arguments: ["rm", id], timeoutSeconds: 20)
+        let res = runCommand(executable: cli, arguments: ["rm", id], timeoutSeconds: 20)
         if res.status == 0 {
-            return (true, "Removed stopped container \(id).")
+            return (true, "Removed stopped \(engine.title) container \(id).")
         }
         return (false, res.stderr.isEmpty ? "Could not remove container (stop it first)." : res.stderr)
     }
 
-    /// Strictly opt-in: prunes unused anonymous/local Docker volumes.
-    public static func pruneUnusedDockerVolumes() -> (success: Bool, message: String, reclaimedBytes: Int64) {
-        guard let docker = resolveExecutable("docker") else {
-            return (false, "Docker CLI is not installed.", 0)
+    /// Strictly opt-in: prunes unused anonymous/local container volumes.
+    public static func pruneUnusedDockerVolumes(engine: ContainerEngineKind = .docker) -> (success: Bool, message: String, reclaimedBytes: Int64) {
+        guard let cli = resolveExecutable(engine.cliName) else {
+            return (false, "\(engine.title) CLI is not installed.", 0)
         }
-        let res = runCommand(executable: docker, arguments: ["volume", "prune", "-f"], timeoutSeconds: 30)
+        let res = runCommand(executable: cli, arguments: ["volume", "prune", "-f"], timeoutSeconds: 30)
         if res.status == 0 {
             let reclaimed = extractReclaimedBytes(from: res.stdout)
             let msg = reclaimed > 0
-                ? "Pruned unused Docker volumes · freed \(ByteFormat.string(reclaimed))"
-                : "No unused Docker volumes to prune."
+                ? "Pruned unused \(engine.title) volumes · freed \(ByteFormat.string(reclaimed))"
+                : "No unused \(engine.title) volumes to prune."
             return (true, msg, reclaimed)
         }
-        return (false, res.stderr.isEmpty ? "Could not prune Docker volumes." : res.stderr, 0)
+        return (false, res.stderr.isEmpty ? "Could not prune \(engine.title) volumes." : res.stderr, 0)
     }
 
-    public static func removeDockerVolume(name: String) -> (success: Bool, message: String) {
-        guard let docker = resolveExecutable("docker") else {
-            return (false, "Docker CLI is not installed.")
+    public static func removeDockerVolume(name: String, engine: ContainerEngineKind = .docker) -> (success: Bool, message: String) {
+        guard let cli = resolveExecutable(engine.cliName) else {
+            return (false, "\(engine.title) CLI is not installed.")
         }
-        let res = runCommand(executable: docker, arguments: ["volume", "rm", name], timeoutSeconds: 20)
+        let res = runCommand(executable: cli, arguments: ["volume", "rm", name], timeoutSeconds: 20)
         if res.status == 0 {
-            return (true, "Removed Docker volume \(name).")
+            return (true, "Removed \(engine.title) volume \(name).")
         }
         return (false, res.stderr.isEmpty ? "Could not remove volume (may be mounted by a container)." : res.stderr)
     }
@@ -485,6 +572,228 @@ public enum DevToolchainService {
                   let name = obj["Name"] as? String
             else { continue }
 
+            let driver = (obj["Driver"] as? String) ?? "local"
+            let meta = volumeUsageByName[name]
+            let sizeBytes = meta?.sizeBytes ?? 0
+            let isInUse = (meta?.links ?? 0) > 0
+            out.append(
+                DockerVolumeItem(
+                    name: name,
+                    driver: driver,
+                    sizeBytes: sizeBytes,
+                    isInUse: isInUse
+                )
+            )
+        }
+        return out.sorted { lhs, rhs in
+            if lhs.isInUse != rhs.isInUse { return !lhs.isInUse && rhs.isInUse }
+            return lhs.sizeBytes > rhs.sizeBytes
+        }
+    }
+
+    // MARK: - Pure Unit-Testable Podman JSON Array Parsers (Podman v4 & v5)
+
+    private static func decodeJSONObjects(from text: String) -> [[String: Any]] {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let data = trimmed.data(using: .utf8) else { return [] }
+        if let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+            return arr
+        }
+        if let single = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            return [single]
+        }
+        // Fallback: NDJSON lines
+        var out: [[String: Any]] = []
+        for line in trimmed.split(separator: "\n") {
+            let s = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let d = s.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+                out.append(obj)
+            }
+        }
+        return out
+    }
+
+    private static func parseFlexibleBytes(_ raw: Any?) -> Int64 {
+        if let n = raw as? Int64 { return max(0, n) }
+        if let n = raw as? Int { return max(0, Int64(n)) }
+        if let n = raw as? Double { return max(0, Int64(n.rounded())) }
+        if let n = raw as? NSNumber { return max(0, n.int64Value) }
+        if let s = raw as? String { return parseDockerByteSize(s) }
+        return 0
+    }
+
+    private static func splitImageRef(_ full: String) -> (repo: String, tag: String) {
+        let trimmed = full.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != "<none>:<none>" else { return ("<none>", "<none>") }
+        // Split on last ":" that comes after the last "/" (preserves registry ports like localhost:5000/app:v1)
+        let lastSlash = trimmed.lastIndex(of: "/")
+        if let colon = trimmed.lastIndex(of: ":"), (lastSlash == nil || colon > lastSlash!) {
+            let repo = String(trimmed[..<colon])
+            let tag = String(trimmed[trimmed.index(after: colon)...])
+            return (repo.isEmpty ? "<none>" : repo, tag.isEmpty ? "<none>" : tag)
+        }
+        return (trimmed, "latest")
+    }
+
+    private static func relativeAgeString(unixSeconds: TimeInterval, now: Date = Date()) -> String {
+        let diff = max(0, Int(now.timeIntervalSince1970 - unixSeconds))
+        if diff < 3600 { return "\(max(1, diff / 60))m ago" }
+        if diff < 86_400 { return "\(diff / 3600)h ago" }
+        if diff < 86_400 * 60 { return "\(diff / 86_400)d ago" }
+        return "\(diff / (86_400 * 30))mo ago"
+    }
+
+    public static func parsePodmanSystemDF(from jsonText: String) -> [DockerDiskCategorySummary] {
+        var out: [DockerDiskCategorySummary] = []
+        for obj in decodeJSONObjects(from: jsonText) {
+            guard let type = obj["Type"] as? String else { continue }
+            let totalCount = (obj["Total"] as? Int)
+                ?? (obj["TotalCount"] as? Int)
+                ?? Int("\(obj["Total"] ?? obj["TotalCount"] ?? "0")")
+                ?? 0
+            let activeCount = (obj["Active"] as? Int)
+                ?? Int("\(obj["Active"] ?? "0")")
+                ?? 0
+            let sizeBytes = parseFlexibleBytes(obj["RawSize"] ?? obj["Size"])
+            let reclaimBytes = parseFlexibleBytes(obj["RawReclaimable"] ?? obj["Reclaimable"])
+            out.append(
+                DockerDiskCategorySummary(
+                    type: type,
+                    totalCount: totalCount,
+                    activeCount: activeCount,
+                    sizeBytes: sizeBytes,
+                    reclaimableBytes: reclaimBytes
+                )
+            )
+        }
+        return out
+    }
+
+    public static func parsePodmanContainers(from jsonText: String) -> [DockerContainerItem] {
+        var out: [DockerContainerItem] = []
+        for obj in decodeJSONObjects(from: jsonText) {
+            guard let id = (obj["Id"] as? String) ?? (obj["ID"] as? String) else { continue }
+            let name: String = {
+                if let names = obj["Names"] as? [String], let first = names.first, !first.isEmpty {
+                    return first
+                }
+                if let s = obj["Names"] as? String, !s.isEmpty {
+                    return s
+                }
+                return String(id.prefix(12))
+            }()
+            let image = (obj["Image"] as? String) ?? ""
+            let state = (obj["State"] as? String) ?? ""
+            let status = (obj["Status"] as? String) ?? state
+            let sizeBytes: Int64 = {
+                if let sizeDict = obj["Size"] as? [String: Any] {
+                    let rw = parseFlexibleBytes(sizeDict["rwSize"])
+                    let rootFs = parseFlexibleBytes(sizeDict["rootFsSize"])
+                    return rw > 0 ? rw : rootFs
+                }
+                return parseFlexibleBytes(obj["Size"])
+            }()
+            out.append(
+                DockerContainerItem(
+                    id: id,
+                    name: name,
+                    image: image,
+                    state: state,
+                    status: status,
+                    sizeBytes: sizeBytes
+                )
+            )
+        }
+        return out.sorted { lhs, rhs in
+            if lhs.isRunning != rhs.isRunning { return lhs.isRunning && !rhs.isRunning }
+            return lhs.sizeBytes > rhs.sizeBytes
+        }
+    }
+
+    public static func parsePodmanImages(
+        from jsonText: String,
+        activeContainerImageRefs: Set<String>
+    ) -> [DockerImageItem] {
+        var out: [DockerImageItem] = []
+        var seen = Set<String>()
+        for obj in decodeJSONObjects(from: jsonText) {
+            guard let id = (obj["Id"] as? String) ?? (obj["ID"] as? String) else { continue }
+
+            let namesList: [String] = (obj["Names"] as? [String])
+                ?? (obj["RepoTags"] as? [String])
+                ?? []
+            let firstRef = namesList.first(where: { !$0.isEmpty && $0 != "<none>:<none>" })
+
+            let repo: String
+            let tag: String
+            if let firstRef {
+                let parts = splitImageRef(firstRef)
+                repo = parts.repo
+                tag = parts.tag
+            } else if let r = obj["Repository"] as? String {
+                repo = r
+                tag = (obj["Tag"] as? String) ?? "<none>"
+            } else {
+                repo = "<none>"
+                tag = "<none>"
+            }
+
+            let dedupKey = "\(id)|\(repo):\(tag)"
+            guard seen.insert(dedupKey).inserted else { continue }
+
+            let sizeBytes = parseFlexibleBytes(obj["Size"] ?? obj["VirtualSize"])
+            let createdSince: String = {
+                if let cs = obj["CreatedSince"] as? String, !cs.isEmpty { return cs }
+                if let ts = obj["Created"] as? TimeInterval, ts > 0 {
+                    return relativeAgeString(unixSeconds: ts)
+                }
+                if let ts = obj["Created"] as? Int, ts > 0 {
+                    return relativeAgeString(unixSeconds: TimeInterval(ts))
+                }
+                return ""
+            }()
+
+            let explicitDangling = (obj["Dangling"] as? Bool) ?? false
+            let isDangling = explicitDangling || (repo == "<none>" && tag == "<none>")
+
+            let containerCount = (obj["Containers"] as? Int) ?? 0
+            let fullRef = "\(repo):\(tag)".lowercased()
+            let repoOnly = repo.lowercased()
+            let cleanID = (id.hasPrefix("sha256:") ? String(id.dropFirst(7)) : id).lowercased()
+            let refInUse = activeContainerImageRefs.contains { ref in
+                ref == fullRef
+                    || (tag == "latest" && ref == repoOnly)
+                    || (!cleanID.isEmpty && (ref == cleanID || cleanID.hasPrefix(ref) || ref.hasPrefix(String(cleanID.prefix(12)))))
+            }
+            let isInUse = containerCount > 0 || refInUse
+
+            out.append(
+                DockerImageItem(
+                    id: id,
+                    repository: repo,
+                    tag: tag,
+                    sizeBytes: sizeBytes,
+                    createdSince: createdSince,
+                    isDangling: isDangling,
+                    isInUse: isInUse
+                )
+            )
+        }
+        return out.sorted { lhs, rhs in
+            if lhs.isDangling != rhs.isDangling { return lhs.isDangling && !rhs.isDangling }
+            if lhs.isInUse != rhs.isInUse { return !lhs.isInUse && rhs.isInUse }
+            return lhs.sizeBytes > rhs.sizeBytes
+        }
+    }
+
+    public static func parsePodmanVolumes(
+        from jsonText: String,
+        volumeUsageByName: [String: (sizeBytes: Int64, links: Int)]
+    ) -> [DockerVolumeItem] {
+        var out: [DockerVolumeItem] = []
+        for obj in decodeJSONObjects(from: jsonText) {
+            guard let name = obj["Name"] as? String else { continue }
             let driver = (obj["Driver"] as? String) ?? "local"
             let meta = volumeUsageByName[name]
             let sizeBytes = meta?.sizeBytes ?? 0
