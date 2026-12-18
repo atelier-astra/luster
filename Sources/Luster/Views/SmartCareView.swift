@@ -108,6 +108,11 @@ struct JunkCleanupStudioView: View {
                             .padding(.horizontal, 28)
                             .padding(.top, 16)
                             .padding(.bottom, 10)
+                    } else {
+                        smartCareVitalsIndexStrip
+                            .padding(.horizontal, 28)
+                            .padding(.top, 16)
+                            .padding(.bottom, 10)
                     }
 
                     // Toolbar Strip (Safe / None / Idle >30d / Item count)
@@ -163,7 +168,7 @@ struct JunkCleanupStudioView: View {
                         spotlessFooter
                             .padding(.horizontal, 28)
                             .padding(.top, 10)
-                            .padding(.bottom, 24)
+                            .padding(.bottom, isDevMode ? 24 : 12)
                     }
 
                     if !hasScanned && !isScanning {
@@ -172,7 +177,18 @@ struct JunkCleanupStudioView: View {
                             .italic()
                             .foregroundStyle(palette.inkTertiary)
                             .padding(.horizontal, 28)
-                            .padding(.top, 36)
+                            .padding(.top, 20)
+                            .padding(.bottom, 12)
+                    }
+
+                    if !isDevMode {
+                        smartCareInsightsSection
+                            .padding(.horizontal, 28)
+                            .padding(.top, 14)
+
+                        smartCareBottomSplit
+                            .padding(.horizontal, 28)
+                            .padding(.top, 18)
                     }
                 }
                 .padding(.bottom, 28)
@@ -420,6 +436,443 @@ struct JunkCleanupStudioView: View {
             Text(value)
                 .font(.system(size: 11, weight: .semibold, design: .monospaced))
                 .foregroundStyle(tint)
+        }
+    }
+
+    // MARK: - Smart Care: Live Mac Vitals Index Strip
+
+    private var smartCareVitalsIndexStrip: some View {
+        let cpuText: String = vm.telemetry.hasCPUReading
+            ? "\(Int(vm.telemetry.cpu.totalPercent.rounded()))% · \(vm.telemetry.thermal.shortLabel)"
+            : "Sampling…"
+        let cpuColor: Color = switch vm.telemetry.thermal {
+        case .nominal: palette.sage
+        case .fair: palette.amber
+        case .serious, .critical: palette.terracotta
+        }
+
+        let memPct = Int((vm.telemetry.memory.usedFraction * 100).rounded())
+        let memText = "\(memPct)% · \(vm.telemetry.memory.pressureLevel.label)"
+        let memColor: Color = switch vm.telemetry.memory.pressureLevel {
+        case .normal: palette.sage
+        case .warn: palette.amber
+        case .critical: palette.terracotta
+        }
+
+        let portCount = vm.telemetry.listeningPorts.count
+        let lanExposed = vm.telemetry.listeningPorts.contains(where: \.isExposedToNetwork)
+        let portsText = portCount > 0 ? "\(portCount) listening" : "No listeners"
+        let portsColor: Color = lanExposed ? palette.amber : (portCount > 0 ? palette.inkPrimary : palette.inkSecondary)
+
+        let hasTrash = vm.cleanup.trashItemCount > 0
+        let fourthTitle = hasTrash ? "Trash Bin" : "APFS Purgeable"
+        let fourthValue = hasTrash
+            ? "\(ByteFormat.string(vm.cleanup.trashBytes)) · Empty"
+            : "\(ByteFormat.compactGB(vm.telemetry.storage.purgeableBytes)) snapshots"
+        let fourthColor: Color = hasTrash
+            ? palette.terracotta
+            : (vm.telemetry.storage.purgeableBytes > 2_000_000_000 ? palette.amber : palette.inkSecondary)
+
+        return HStack(spacing: 0) {
+            vitalsCell(title: "CPU & Thermal", value: cpuText, valueColor: cpuColor, help: "Open Live Monitor CPU telemetry (⌘5)") {
+                vm.isShowingSettings = false
+                vm.selectedTab = .monitor
+                Task { await vm.telemetry.selectMonitorLedgerTab(.cpu) }
+            }
+
+            Rectangle().fill(palette.hairlineStrong).frame(width: 0.75)
+
+            vitalsCell(title: "Memory Pressure", value: memText, valueColor: memColor, help: "Open Live Monitor Memory breakdown (⌘5)") {
+                vm.isShowingSettings = false
+                vm.selectedTab = .monitor
+                Task { await vm.telemetry.selectMonitorLedgerTab(.memory) }
+            }
+
+            Rectangle().fill(palette.hairlineStrong).frame(width: 0.75)
+
+            vitalsCell(title: "Active Ports", value: portsText, valueColor: portsColor, help: "Inspect listening TCP ports & stop local servers") {
+                vm.isShowingSettings = false
+                vm.selectedTab = .monitor
+                Task { await vm.telemetry.selectMonitorLedgerTab(.ports) }
+            }
+
+            Rectangle().fill(palette.hairlineStrong).frame(width: 0.75)
+
+            vitalsCell(
+                title: fourthTitle,
+                value: fourthValue,
+                valueColor: fourthColor,
+                help: hasTrash ? "Empty Trash permanently" : "Inspect local APFS Time Machine snapshots"
+            ) {
+                if hasTrash {
+                    vm.showEmptyTrashConfirmation = true
+                } else {
+                    vm.isShowingSettings = false
+                    vm.selectedTab = .monitor
+                    Task { await vm.runMaintenance(.inspectLocalSnapshots) }
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .background(palette.surfaceSubtle)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(palette.hairlineStrong, lineWidth: 0.85)
+        )
+    }
+
+    private func vitalsCell(
+        title: String,
+        value: String,
+        valueColor: Color,
+        help: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text(title)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(palette.inkPrimary)
+                        .lineLimit(1)
+                    Spacer(minLength: 2)
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundStyle(palette.inkTertiary)
+                }
+                Text(value)
+                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(valueColor)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7.5)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
+    // MARK: - Smart Care: Cross-Studio Insights & Bottom Split
+
+    private var smartCareInsightsSection: some View {
+        let devReclaimable = vm.cleanup.devJunkTotalBytes
+            + vm.cleanup.dockerOverview.safeDeadReclaimableBytes
+            + vm.cleanup.localLLMOverview.deadBytes
+        let devSubtitle: String = vm.cleanup.hasScannedDevJunk
+            ? (devReclaimable > 0
+                ? "\(ByteFormat.string(devReclaimable)) reclaimable across Docker, Local LLMs, Xcode & project builds"
+                : "Developer toolchains, Docker & local LLM stores look spotless")
+            : "Inspect Docker dead images, Ollama orphan blobs, Xcode DerivedData & stale builds"
+
+        let dupBytes = vm.spaceLens.duplicatesTotalReclaimableBytes
+        let lensSubtitle: String = vm.spaceLens.hasScannedDuplicates && dupBytes > 0
+            ? "\(ByteFormat.string(dupBytes)) in \(ByteFormat.count(vm.spaceLens.duplicateGroups.count, singular: "exact duplicate set")) · plus visual Treemap"
+            : "Explore folder treemap, hunt files over 50 MB, and verify exact SHA-256 duplicates"
+
+        let appsSubtitle: String = vm.apps.hasScanned
+            ? "\(ByteFormat.count(vm.apps.installedApps.count, singular: "app")) · \(ByteFormat.count(vm.apps.orphanedLeftovers.count, singular: "orphaned leftover")) · \(ByteFormat.count(vm.apps.launchAgents.count, singular: "launch agent"))"
+            : "Audit installed app footprints, orphaned Library leftovers & background login agents"
+
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("STUDIO CARE OPPORTUNITIES")
+                    .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                    .tracking(1.1)
+                    .foregroundStyle(palette.inkTertiary)
+                Spacer()
+                Text("Jump directly to specialized tools")
+                    .font(.system(size: 10))
+                    .foregroundStyle(palette.inkTertiary)
+            }
+            .padding(.bottom, 8)
+
+            Rectangle().fill(palette.hairline).frame(height: 0.85)
+
+            if !vm.cleanup.hasFullDiskAccess {
+                insightRow(
+                    icon: "lock.shield",
+                    iconTint: palette.amber,
+                    title: "Unlock Full Disk Access",
+                    subtitle: "Allows Luster to inspect Safari caches, Mail previews & local iOS device backups",
+                    badge: "RECOMMENDED",
+                    badgeTint: palette.amber,
+                    actionLabel: "Grant Access"
+                ) {
+                    vm.openFullDiskAccessSettings()
+                }
+                Rectangle().fill(palette.hairline).frame(height: 0.75)
+            }
+
+            insightRow(
+                icon: "hammer",
+                iconTint: devReclaimable > 0 ? palette.amber : palette.slate,
+                title: "Developer Junk, Docker & Local LLMs",
+                subtitle: devSubtitle,
+                badge: devReclaimable > 0 ? ByteFormat.string(devReclaimable) : nil,
+                badgeTint: palette.amber,
+                actionLabel: vm.cleanup.hasScannedDevJunk ? "Open Dev Junk" : "Scan Dev Junk"
+            ) {
+                vm.isShowingSettings = false
+                vm.selectedTab = .devJunk
+                if !vm.cleanup.hasScannedDevJunk && !vm.cleanup.isScanningDevJunk {
+                    Task { await vm.runDevJunkScan() }
+                }
+            }
+            Rectangle().fill(palette.hairline).frame(height: 0.75)
+
+            insightRow(
+                icon: "chart.pie",
+                iconTint: dupBytes > 0 ? palette.amber : palette.plum,
+                title: "Space Lens & Exact Duplicates",
+                subtitle: lensSubtitle,
+                badge: dupBytes > 0 ? ByteFormat.string(dupBytes) : nil,
+                badgeTint: palette.amber,
+                actionLabel: "Open Space Lens"
+            ) {
+                vm.isShowingSettings = false
+                vm.selectedTab = .spaceLens
+            }
+            Rectangle().fill(palette.hairline).frame(height: 0.75)
+
+            insightRow(
+                icon: "square.grid.2x2",
+                iconTint: vm.apps.orphanedLeftovers.isEmpty ? palette.sage : palette.amber,
+                title: "Apps, Leftovers & Launch Agents",
+                subtitle: appsSubtitle,
+                badge: vm.apps.orphanedLeftovers.isEmpty ? nil : "\(vm.apps.orphanedLeftovers.count) LEFTOVERS",
+                badgeTint: palette.amber,
+                actionLabel: "Audit Apps"
+            ) {
+                vm.isShowingSettings = false
+                vm.selectedTab = .apps
+            }
+            Rectangle().fill(palette.hairline).frame(height: 0.75)
+        }
+    }
+
+    private func insightRow(
+        icon: String,
+        iconTint: Color,
+        title: String,
+        subtitle: String,
+        badge: String?,
+        badgeTint: Color,
+        actionLabel: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 11) {
+                Image(systemName: icon)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(iconTint)
+                    .frame(width: 20)
+
+                VStack(alignment: .leading, spacing: 1.5) {
+                    HStack(spacing: 6) {
+                        Text(title)
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(palette.inkPrimary)
+                            .lineLimit(1)
+                        if let badge {
+                            StudioStampBadge(text: badge, tint: badgeTint)
+                        }
+                    }
+                    Text(subtitle)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(palette.inkSecondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 8)
+
+                HStack(spacing: 4) {
+                    Text(actionLabel)
+                        .font(.system(size: 10.5, weight: .medium))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 8.5, weight: .semibold))
+                }
+                .foregroundStyle(palette.inkSecondary)
+            }
+            .padding(.vertical, 9.5)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .studioLedgerRow(palette: palette)
+    }
+
+    private var smartCareBottomSplit: some View {
+        let quickTasks: [MaintenanceTaskKind] = [.flushDNS, .resetQuickLook, .inspectLocalSnapshots]
+
+        return HStack(alignment: .top, spacing: 16) {
+            // Left Card: Recent Cleanups Ledger
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("RECENT CLEANUPS")
+                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                        .tracking(1.1)
+                        .foregroundStyle(palette.inkTertiary)
+                    Spacer()
+                    if !vm.prefs.cleanupHistory.isEmpty {
+                        Button {
+                            vm.isShowingSettings = true
+                        } label: {
+                            Text("All (\(vm.prefs.cleanupHistory.count))")
+                                .font(.system(size: 9.5, design: .monospaced))
+                                .foregroundStyle(palette.inkSecondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.bottom, 8)
+
+                Rectangle().fill(palette.hairline).frame(height: 0.75)
+
+                if vm.prefs.cleanupHistory.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("No cleanups recorded yet")
+                            .font(.system(size: 12.5, design: .serif))
+                            .foregroundStyle(palette.inkPrimary)
+                        Text("Every Trash-first cleanup logs here with instant ⌘Z restore support.")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(palette.inkTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.vertical, 16)
+                } else {
+                    ForEach(Array(vm.prefs.cleanupHistory.prefix(4).enumerated()), id: \.element.id) { idx, rec in
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 1.5) {
+                                Text(rec.summary)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(palette.inkPrimary)
+                                    .lineLimit(1)
+                                Text(rec.date.formatted(date: .abbreviated, time: .shortened))
+                                    .font(.system(size: 9.5, design: .monospaced))
+                                    .foregroundStyle(palette.inkTertiary)
+                            }
+                            Spacer(minLength: 4)
+                            StudioStampBadge(
+                                text: rec.wasPermanent ? "FREED" : "TRASH",
+                                tint: rec.wasPermanent ? palette.sage : palette.slate
+                            )
+                            Text(ByteFormat.string(rec.reclaimedBytes))
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                .foregroundStyle(palette.inkPrimary)
+                        }
+                        .padding(.vertical, 7.5)
+                        if idx < min(4, vm.prefs.cleanupHistory.count) - 1 {
+                            Rectangle().fill(palette.hairline).frame(height: 0.7)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(palette.surfaceSubtle)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(palette.hairline, lineWidth: 0.8)
+                    )
+            )
+
+            // Right Card: Everyday Quick Tunes
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("EVERYDAY QUICK TUNES")
+                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                        .tracking(1.1)
+                        .foregroundStyle(palette.inkTertiary)
+                    Spacer()
+                    Button {
+                        vm.isShowingSettings = false
+                        vm.selectedTab = .monitor
+                    } label: {
+                        Text("Monitor →")
+                            .font(.system(size: 9.5, design: .monospaced))
+                            .foregroundStyle(palette.inkSecondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.bottom, 8)
+
+                Rectangle().fill(palette.hairline).frame(height: 0.75)
+
+                ForEach(Array(quickTasks.enumerated()), id: \.element.id) { idx, task in
+                    let running = vm.telemetry.runningMaintenanceTask == task
+                    let done = vm.telemetry.completedMaintenanceTasks[task] != nil
+
+                    Button {
+                        if task == .inspectLocalSnapshots {
+                            vm.isShowingSettings = false
+                            vm.selectedTab = .monitor
+                        }
+                        Task { await vm.runMaintenance(task) }
+                    } label: {
+                        HStack(spacing: 9) {
+                            Image(systemName: task.icon)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(palette.inkSecondary)
+                                .frame(width: 16)
+
+                            VStack(alignment: .leading, spacing: 1) {
+                                HStack(spacing: 5) {
+                                    Text(task.title)
+                                        .font(.system(size: 11.5, weight: .medium))
+                                        .foregroundStyle(palette.inkPrimary)
+                                        .lineLimit(1)
+                                    if done {
+                                        StudioStampBadge(text: "DONE", tint: palette.sage)
+                                    }
+                                }
+                                Text(
+                                    task == .inspectLocalSnapshots
+                                        ? "\(ByteFormat.compactGB(vm.telemetry.storage.purgeableBytes)) purgeable reported by macOS"
+                                        : task.subtitle
+                                )
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(palette.inkTertiary)
+                                .lineLimit(1)
+                            }
+
+                            Spacer(minLength: 4)
+
+                            if running {
+                                StudioOrbIndicator(kind: .working, palette: palette, size: 16, enabled: vm.prefs.subtleMotionEnabled)
+                            } else {
+                                Image(systemName: task == .inspectLocalSnapshots ? "chevron.right" : "play")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundStyle(palette.inkSecondary)
+                            }
+                        }
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(vm.telemetry.runningMaintenanceTask != nil)
+                    .studioLedgerRow(palette: palette)
+
+                    if idx < quickTasks.count - 1 {
+                        Rectangle().fill(palette.hairline).frame(height: 0.7)
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(palette.surfaceSubtle)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(palette.hairline, lineWidth: 0.8)
+                    )
+            )
         }
     }
 

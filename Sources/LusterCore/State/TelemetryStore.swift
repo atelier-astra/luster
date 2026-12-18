@@ -77,6 +77,7 @@ public final class TelemetryStore {
                 let tel = self.provider
                 let monitorActive = self.isMainWindowVisible && self.isMonitorTabActive
                 let fetchProcs = monitorActive && (tick % 2 == 0)
+                let fetchPorts = fetchProcs || (self.isMainWindowVisible && tick % 5 == 0)
                 let fetchIO = monitorActive || self.trackNetworkInMenuBar
                 let sortMode = self.processSortMode
 
@@ -89,7 +90,7 @@ public final class TelemetryStore {
                         tel.readSystemInfo(),
                         tel.readThermalSeverity(),
                         fetchProcs ? tel.readTopProcesses(limit: 14, sortBy: sortMode) : nil,
-                        fetchProcs ? tel.readListeningPorts() : nil,
+                        fetchPorts ? tel.readListeningPorts() : nil,
                         fetchIO ? tel.readNetworkSnapshot() : nil,
                         monitorActive ? tel.readDiskIOSnapshot() : nil
                     )

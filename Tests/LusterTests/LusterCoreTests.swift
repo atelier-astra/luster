@@ -79,6 +79,8 @@ struct FormattingAndModelsTests {
     func safetyDefaults() {
         #expect(CleanCategoryKind.trashBin.defaultSelected == false)
         #expect(CleanCategoryKind.oldInstallers.defaultSelected == false)
+        #expect(CleanCategoryKind.iosBackups.defaultSelected == false)
+        #expect(CleanCategoryKind.crashReports.defaultSelected == true)
         #expect(CleanCategoryKind.xcodeDeviceSupport.defaultSelected == false)
         #expect(CleanCategoryKind.aiAndContainerCaches.defaultSelected == false)
         #expect(CleanCategoryKind.projectBuildArtifacts.defaultSelected == false)
@@ -602,6 +604,48 @@ struct ScannerTests {
         #expect(SystemScanner.isCacheForRunningApp(cacheFolderName: "com.spotify.client", runningBundleIDs: runningIDs, runningAppNames: runningNames))
         #expect(SystemScanner.isCacheForRunningApp(cacheFolderName: "com.spotify.client.ShipIt", runningBundleIDs: runningIDs, runningAppNames: runningNames))
         #expect(!SystemScanner.isCacheForRunningApp(cacheFolderName: "com.example.closedapp", runningBundleIDs: runningIDs, runningAppNames: runningNames))
+    }
+
+    @Test("Smart Care scans Crash Reports and reads friendly device names for opt-in iOS Backups")
+    func crashReportsAndIOSBackupsScanners() async throws {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent("luster-sc-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: tmp) }
+
+        // 1. Crash Reports (root + Retired)
+        let diag = tmp.appendingPathComponent("DiagnosticReports", isDirectory: true)
+        let retired = diag.appendingPathComponent("Retired", isDirectory: true)
+        try fm.createDirectory(at: retired, withIntermediateDirectories: true)
+        try Data(repeating: 0x41, count: 16_384).write(to: diag.appendingPathComponent("AppCrash-2026.ips"))
+        try Data(repeating: 0x42, count: 12_288).write(to: retired.appendingPathComponent("OldHang.hang"))
+        try Data(repeating: 0x43, count: 16_384).write(to: diag.appendingPathComponent("notes.txt")) // ignored ext
+
+        let crashes = await SystemScanner.scanCrashReports(in: diag)
+        #expect(crashes.count == 2)
+        #expect(crashes.allSatisfy { $0.category == .crashReports && $0.isSelected == true && !$0.isDirectory })
+        #expect(crashes.contains { $0.name == "AppCrash-2026.ips" })
+        #expect(crashes.contains { $0.name == "OldHang.hang" })
+
+        // 2. iOS Backup with Info.plist
+        let backupRoot = tmp.appendingPathComponent("Backup", isDirectory: true)
+        let deviceDir = backupRoot.appendingPathComponent("00008130-001C559A1122001E", isDirectory: true)
+        try fm.createDirectory(at: deviceDir, withIntermediateDirectories: true)
+        try Data(repeating: 0x55, count: 1_500_000).write(to: deviceDir.appendingPathComponent("Manifest.db"))
+        let plistDict: [String: Any] = [
+            "Display Name": "Astra iPhone",
+            "Product Version": "18.2",
+            "Last Backup Date": Date(timeIntervalSince1970: 1_735_000_000)
+        ]
+        let plistData = try PropertyListSerialization.data(fromPropertyList: plistDict, format: .xml, options: 0)
+        try plistData.write(to: deviceDir.appendingPathComponent("Info.plist"))
+
+        let backups = await SystemScanner.scanIOSBackups(in: backupRoot)
+        #expect(backups.count == 1)
+        #expect(backups[0].category == .iosBackups)
+        #expect(backups[0].name == "Astra iPhone · iOS 18.2")
+        #expect(backups[0].isSelected == false) // Strictly opt-in
+        #expect(backups[0].sizeBytes >= 1_000_000)
     }
 }
 

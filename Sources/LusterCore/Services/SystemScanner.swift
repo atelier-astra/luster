@@ -183,8 +183,16 @@ public enum SystemScanner {
             excludedPaths: excludedPaths
         )
         async let logs = scanUserLogs(home: home, excludedPaths: excludedPaths)
+        async let crashes = scanCrashReports(
+            in: home.appendingPathComponent("Library/Logs/DiagnosticReports", isDirectory: true),
+            excludedPaths: excludedPaths
+        )
         async let trash = scanTrashItems(home: home, excludedPaths: excludedPaths)
         async let installers = scanOldInstallers(home: home, excludedPaths: excludedPaths)
+        async let iosBackups = scanIOSBackups(
+            in: home.appendingPathComponent("Library/Application Support/MobileSync/Backup", isDirectory: true),
+            excludedPaths: excludedPaths
+        )
 
         let (userCaches, browserCaches, quickLookCaches) = await cachesResult
         let previewItems = (quickLookCaches + (await savedStates)).sorted { $0.sizeBytes > $1.sizeBytes }
@@ -193,9 +201,11 @@ public enum SystemScanner {
             (.userCaches, userCaches.sorted { $0.sizeBytes > $1.sizeBytes }),
             (.browserCaches, browserCaches.sorted { $0.sizeBytes > $1.sizeBytes }),
             (.systemLogs, (await logs).sorted { $0.sizeBytes > $1.sizeBytes }),
+            (.crashReports, (await crashes).sorted { $0.sizeBytes > $1.sizeBytes }),
             (.mailAndQuickLook, previewItems),
             (.trashBin, (await trash).sorted { $0.sizeBytes > $1.sizeBytes }),
-            (.oldInstallers, (await installers).sorted { $0.sizeBytes > $1.sizeBytes })
+            (.oldInstallers, (await installers).sorted { $0.sizeBytes > $1.sizeBytes }),
+            (.iosBackups, (await iosBackups).sorted { $0.sizeBytes > $1.sizeBytes })
         ]
 
         return ordered.map { kind, items in
@@ -339,8 +349,8 @@ public enum SystemScanner {
         for child in children {
             if Task.isCancelled { break }
             if isExcluded(child.path, excludedPaths: excludedPaths) { continue }
-            // CoreSimulator logs belong to Dev Junk (prevent overlap)
-            if child.lastPathComponent == "CoreSimulator" { continue }
+            // CoreSimulator logs belong to Dev Junk; DiagnosticReports has its own dedicated file-level scanner
+            if child.lastPathComponent == "CoreSimulator" || child.lastPathComponent == "DiagnosticReports" { continue }
             let rv = try? child.resourceValues(forKeys: [.contentModificationDateKey, .isDirectoryKey])
             let measured = sizeOfItem(at: child, maxEntries: 10_000, maxDepth: 5)
             guard measured.bytes >= 128_000 else { continue }
@@ -354,6 +364,115 @@ public enum SystemScanner {
                     isSelected: true,
                     modifiedAt: rv?.contentModificationDate,
                     isApproximate: measured.truncated
+                )
+            )
+        }
+        return items
+    }
+
+    /// Scans individual crash dumps & diagnostic reports (`.ips`, `.crash`, `.diag`, `.hang`, `.spin`, `.panic`)
+    /// inside `~/Library/Logs/DiagnosticReports` (and `Retired/`), never removing the container directory itself.
+    public static func scanCrashReports(
+        in reportsDir: URL,
+        excludedPaths: Set<String> = []
+    ) async -> [CleanableItem] {
+        let fm = FileManager.default
+        let validExts: Set<String> = ["ips", "crash", "diag", "hang", "spin", "panic", "log", "synced"]
+        let searchDirs = [
+            reportsDir,
+            reportsDir.appendingPathComponent("Retired", isDirectory: true)
+        ]
+
+        var items: [CleanableItem] = []
+        for dir in searchDirs {
+            guard let children = try? fm.contentsOfDirectory(
+                at: dir,
+                includingPropertiesForKeys: [.contentModificationDateKey, .isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            ) else { continue }
+
+            for child in children {
+                if Task.isCancelled { break }
+                if isExcluded(child.path, excludedPaths: excludedPaths) { continue }
+                let rv = try? child.resourceValues(forKeys: [.contentModificationDateKey, .isDirectoryKey])
+                if rv?.isDirectory == true { continue }
+                let ext = child.pathExtension.lowercased()
+                guard validExts.contains(ext) else { continue }
+                let measured = sizeOfItem(at: child, maxEntries: 5, maxDepth: 1)
+                guard measured.bytes >= 4_096 else { continue }
+                items.append(
+                    CleanableItem(
+                        name: child.lastPathComponent,
+                        path: child.path,
+                        sizeBytes: measured.bytes,
+                        category: .crashReports,
+                        isDirectory: false,
+                        isSelected: true,
+                        modifiedAt: rv?.contentModificationDate,
+                        isApproximate: measured.truncated
+                    )
+                )
+            }
+        }
+        items.sort { $0.sizeBytes > $1.sizeBytes }
+        return Array(items.prefix(60))
+    }
+
+    /// Scans local iPhone / iPad backups inside `~/Library/Application Support/MobileSync/Backup`.
+    /// Reads each backup's `Info.plist` for friendly Device Name & iOS version, always strictly opt-in.
+    public static func scanIOSBackups(
+        in backupRoot: URL,
+        excludedPaths: Set<String> = []
+    ) async -> [CleanableItem] {
+        let fm = FileManager.default
+        guard let children = try? fm.contentsOfDirectory(
+            at: backupRoot,
+            includingPropertiesForKeys: [.contentModificationDateKey, .isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return []
+        }
+
+        var items: [CleanableItem] = []
+        for child in children {
+            if Task.isCancelled { break }
+            if isExcluded(child.path, excludedPaths: excludedPaths) { continue }
+            let rv = try? child.resourceValues(forKeys: [.contentModificationDateKey, .isDirectoryKey])
+            guard rv?.isDirectory == true else { continue }
+
+            let measured = sizeOfItem(at: child, maxEntries: 60_000, maxDepth: 6)
+            guard measured.bytes >= 1_000_000 else { continue }
+
+            var displayName = "iOS Backup · \(String(child.lastPathComponent.prefix(12)))"
+            var backupDate = rv?.contentModificationDate
+            let infoPlist = child.appendingPathComponent("Info.plist")
+            if let data = try? Data(contentsOf: infoPlist),
+               let dict = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] {
+                let deviceName = (dict["Display Name"] as? String) ?? (dict["Device Name"] as? String)
+                let productVersion = dict["Product Version"] as? String
+                if let deviceName, !deviceName.isEmpty {
+                    if let productVersion, !productVersion.isEmpty {
+                        displayName = "\(deviceName) · iOS \(productVersion)"
+                    } else {
+                        displayName = deviceName
+                    }
+                }
+                if let lastDate = dict["Last Backup Date"] as? Date {
+                    backupDate = lastDate
+                }
+            }
+
+            items.append(
+                CleanableItem(
+                    name: displayName,
+                    path: child.path,
+                    sizeBytes: measured.bytes,
+                    category: .iosBackups,
+                    isDirectory: true,
+                    isSelected: false, // Strictly opt-in for user safety
+                    modifiedAt: backupDate,
+                    isApproximate: measured.truncated,
+                    warningNote: "Local device backup · verify iCloud or newer backup first"
                 )
             )
         }
@@ -1494,8 +1613,11 @@ public enum SystemScanner {
             home + "/Library",
             home + "/Library/Caches",
             home + "/Library/Logs",
+            home + "/Library/Logs/DiagnosticReports",
             home + "/Library/Saved Application State",
             home + "/Library/Application Support",
+            home + "/Library/Application Support/MobileSync",
+            home + "/Library/Application Support/MobileSync/Backup",
             home + "/.Trash",
             home + "/Downloads"
         ]

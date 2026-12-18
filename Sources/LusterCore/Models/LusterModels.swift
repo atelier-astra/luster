@@ -270,9 +270,11 @@ public enum CleanCategoryKind: String, CaseIterable, Identifiable, Sendable {
     case userCaches
     case browserCaches
     case systemLogs
+    case crashReports
     case mailAndQuickLook
     case trashBin
     case oldInstallers
+    case iosBackups
 
     // Developer Junk Categories
     case xcodeDerivedData
@@ -302,10 +304,12 @@ public enum CleanCategoryKind: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .userCaches: "User App Caches"
         case .browserCaches: "Browser & Web Caches"
-        case .systemLogs: "Logs & Crash Reports"
+        case .systemLogs: "App & System Logs"
+        case .crashReports: "Crash & Diagnostic Reports"
         case .mailAndQuickLook: "Thumbnails & Previews"
         case .trashBin: "Trash Bin"
         case .oldInstallers: "Old Installers (>14d)"
+        case .iosBackups: "iOS & iPadOS Backups"
         case .xcodeDerivedData: "Xcode DerivedData & Previews"
         case .xcodeDeviceSupport: "Xcode DeviceSupport & Archives"
         case .simulatorCaches: "CoreSimulator Caches"
@@ -322,10 +326,12 @@ public enum CleanCategoryKind: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .userCaches: "Rebuildable app cache folders in ~/Library/Caches"
         case .browserCaches: "Safari, Chrome, Brave, Firefox & Electron caches"
-        case .systemLogs: "Diagnostic logs & crash dumps in ~/Library/Logs"
+        case .systemLogs: "Application runtime logs in ~/Library/Logs"
+        case .crashReports: "Retired crash dumps, hangs & .ips reports in DiagnosticReports"
         case .mailAndQuickLook: "QuickLook previews & individual saved window states"
         case .trashBin: "Items waiting in ~/.Trash (permanently deleted if cleaned)"
         case .oldInstallers: "DMG & PKG installers in Downloads older than 14 days"
+        case .iosBackups: "Local iPhone & iPad backups in MobileSync/Backup (opt-in)"
         case .xcodeDerivedData: "Compiled Xcode intermediates, Previews & index stores"
         case .xcodeDeviceSupport: "Cached iOS/watchOS symbol images & archives"
         case .simulatorCaches: "Runtime dyld & simulator cache data"
@@ -343,9 +349,11 @@ public enum CleanCategoryKind: String, CaseIterable, Identifiable, Sendable {
         case .userCaches: "archivebox"
         case .browserCaches: "globe"
         case .systemLogs: "doc.text"
+        case .crashReports: "exclamationmark.triangle"
         case .mailAndQuickLook: "eye"
         case .trashBin: "trash"
         case .oldInstallers: "shippingbox"
+        case .iosBackups: "iphone.gen3"
         case .xcodeDerivedData: "hammer.fill"
         case .xcodeDeviceSupport: "iphone"
         case .simulatorCaches: "apps.iphone"
@@ -360,7 +368,7 @@ public enum CleanCategoryKind: String, CaseIterable, Identifiable, Sendable {
 
     public var defaultSelected: Bool {
         switch self {
-        case .trashBin, .oldInstallers, .xcodeDeviceSupport,
+        case .trashBin, .oldInstallers, .iosBackups, .xcodeDeviceSupport,
              .aiAndContainerCaches, .projectBuildArtifacts:
             false // Opt-in for safety!
         default:
