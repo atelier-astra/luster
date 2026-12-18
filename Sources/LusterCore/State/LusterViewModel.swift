@@ -306,6 +306,57 @@ public final class LusterViewModel {
         }
     }
 
+    public func pruneDeadLLMFiles() async {
+        guard let res = await cleanup.pruneDeadLLMFiles(
+            moveToTrashOnly: prefs.moveToTrashOnly,
+            excludedPaths: prefs.excludedPathSet
+        ) else { return }
+
+        telemetry.refreshStorage()
+        if res.cleanedCount > 0 {
+            prefs.recordCleanup(
+                permanentBytes: res.permanentBytes,
+                trashedBytes: res.movedToTrashBytes,
+                count: res.cleanedCount,
+                summary: "Dead Local LLM Blobs & Partials"
+            )
+            if prefs.soundEnabled { audio.playChime(bright: true) }
+            let undo = res.trashedEntries.isEmpty ? nil : UndoBatch(entries: res.trashedEntries, label: "Dead LLM files")
+            let verb = res.permanentBytes > 0 && res.movedToTrashBytes == 0 ? "Freed" : "Moved to Trash:"
+            showBanner("\(verb) \(ByteFormat.string(res.totalHandledBytes)) of dead LLM files", undoBatch: undo)
+        } else if let err = res.errors.first {
+            showBanner("LLM cleanup notice: \(err)")
+        }
+    }
+
+    public func removeLocalLLMItem(_ item: LocalLLMItem) async {
+        guard let outcome = await cleanup.removeLocalLLMItem(
+            item,
+            moveToTrashOnly: prefs.moveToTrashOnly,
+            excludedPaths: prefs.excludedPathSet
+        ) else { return }
+
+        telemetry.refreshStorage()
+        if outcome.success {
+            if let res = outcome.result {
+                prefs.recordCleanup(
+                    permanentBytes: res.permanentBytes,
+                    trashedBytes: res.movedToTrashBytes,
+                    count: res.cleanedCount,
+                    summary: "Local LLM · \(item.name)"
+                )
+                let undo = res.trashedEntries.isEmpty ? nil : UndoBatch(entries: res.trashedEntries, label: item.name)
+                if prefs.soundEnabled { audio.playChime(bright: true) }
+                showBanner(outcome.message, undoBatch: undo)
+            } else {
+                if prefs.soundEnabled { audio.playChime(bright: true) }
+                showBanner(outcome.message)
+            }
+        } else {
+            showBanner("LLM notice: \(outcome.message)")
+        }
+    }
+
     public func deleteSimulatorRuntime(_ runtime: SimulatorRuntimeItem) async {
         guard let res = await cleanup.deleteSimulatorRuntime(runtime) else { return }
         telemetry.refreshStorage()

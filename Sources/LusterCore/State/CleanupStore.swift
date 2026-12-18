@@ -20,10 +20,13 @@ public final class CleanupStore {
     public var toolchainTools: [DevToolchainToolStatus] = []
     public var simulatorRuntimes: [SimulatorRuntimeItem] = []
     public var dockerOverview: DockerOverview = .empty
+    public var localLLMOverview: LocalLLMOverview = .empty
     public var runningToolchainAction: DevToolchainActionKind?
     public var deletingRuntimeID: String?
     public var busyDockerID: String?
     public var isPruningDockerVolumes: Bool = false
+    public var busyLLMItemID: String?
+    public var isPruningDeadLLMFiles: Bool = false
 
     public var trashBytes: Int64 = 0
     public var trashItemCount: Int = 0
@@ -33,7 +36,7 @@ public final class CleanupStore {
     public var fdaBannerDismissed: Bool = false
 
     private var smartCareTask: Task<Void, Never>?
-    private var devJunkTask: Task<([CleanCategoryGroup], [DevToolchainToolStatus], [SimulatorRuntimeItem], DockerOverview), Never>?
+    private var devJunkTask: Task<([CleanCategoryGroup], [DevToolchainToolStatus], [SimulatorRuntimeItem], DockerOverview, LocalLLMOverview), Never>?
 
     public init() {
         hasFullDiskAccess = SystemScanner.hasFullDiskAccess()
@@ -127,10 +130,11 @@ public final class CleanupStore {
         let task = Task.detached(priority: .userInitiated) {
             async let groups = SystemScanner.scanDeveloperJunk(projectRoots: roots, excludedPaths: exclusions)
             let inspect = DevToolchainService.inspectToolsAndRuntimes()
-            return (await groups, inspect.tools, inspect.runtimes, inspect.docker)
+            let llms = LocalLLMService.inspectAll(excludedPaths: exclusions)
+            return (await groups, inspect.tools, inspect.runtimes, inspect.docker, llms)
         }
         devJunkTask = task
-        let (results, tools, runtimes, docker) = await task.value
+        let (results, tools, runtimes, docker, llms) = await task.value
         guard !task.isCancelled else {
             isScanningDevJunk = false
             return
@@ -140,6 +144,7 @@ public final class CleanupStore {
         toolchainTools = tools
         simulatorRuntimes = runtimes
         dockerOverview = docker
+        localLLMOverview = llms
         hasScannedDevJunk = true
         isScanningDevJunk = false
     }
@@ -262,6 +267,41 @@ public final class CleanupStore {
         isPruningDockerVolumes = false
         if res.success {
             await refreshDockerOverview()
+        }
+        return res
+    }
+
+    public func refreshLocalLLMs(excludedPaths: Set<String> = []) async {
+        let exclusions = excludedPaths
+        let overview = await Task.detached(priority: .userInitiated) {
+            LocalLLMService.inspectAll(excludedPaths: exclusions)
+        }.value
+        localLLMOverview = overview
+    }
+
+    public func pruneDeadLLMFiles(moveToTrashOnly: Bool, excludedPaths: Set<String> = []) async -> CleanExecutionResult? {
+        let dead = localLLMOverview.deadItems
+        guard !dead.isEmpty, !isPruningDeadLLMFiles else { return nil }
+        isPruningDeadLLMFiles = true
+        let res = await Task.detached(priority: .userInitiated) {
+            LocalLLMService.pruneDeadFiles(dead, moveToTrashOnly: moveToTrashOnly)
+        }.value
+        isPruningDeadLLMFiles = false
+        await refreshTrashSummary()
+        await refreshLocalLLMs(excludedPaths: excludedPaths)
+        return res
+    }
+
+    public func removeLocalLLMItem(_ item: LocalLLMItem, moveToTrashOnly: Bool, excludedPaths: Set<String> = []) async -> (success: Bool, message: String, result: CleanExecutionResult?)? {
+        guard busyLLMItemID == nil else { return nil }
+        busyLLMItemID = item.id
+        let res = await Task.detached(priority: .userInitiated) {
+            LocalLLMService.removeItem(item, moveToTrashOnly: moveToTrashOnly)
+        }.value
+        busyLLMItemID = nil
+        await refreshTrashSummary()
+        if res.success {
+            await refreshLocalLLMs(excludedPaths: excludedPaths)
         }
         return res
     }

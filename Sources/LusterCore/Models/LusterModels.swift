@@ -658,6 +658,118 @@ public struct DockerOverview: Sendable {
     }
 }
 
+// MARK: - Local LLM Models & Dead Weights Inspector (Ollama, HuggingFace/MLX, LM Studio, Jan, GPT4All)
+
+public enum LocalLLMProvider: String, CaseIterable, Identifiable, Sendable {
+    case ollama
+    case huggingFace
+    case lmStudio
+    case jan
+    case gpt4All
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .ollama: "Ollama"
+        case .huggingFace: "HuggingFace / MLX"
+        case .lmStudio: "LM Studio"
+        case .jan: "Jan"
+        case .gpt4All: "GPT4All"
+        }
+    }
+
+    public var icon: String {
+        switch self {
+        case .ollama: "brain.head.profile"
+        case .huggingFace: "sparkles.rectangle.stack"
+        case .lmStudio: "cpu"
+        case .jan: "cube.transparent"
+        case .gpt4All: "waveform.and.magnifyingglass"
+        }
+    }
+}
+
+public enum LocalLLMHealthState: String, Sendable {
+    case deadPartial     // Interrupted .incomplete / *-partial / .tmp download (100% safe to clean)
+    case deadOrphanBlob  // Unreferenced Ollama blob not linked by any manifest (100% safe to clean)
+    case staleModel      // Installed model untouched >= 45 days (opt-in review)
+    case activeModel     // Installed model used recently (< 45 days, opt-in review)
+
+    public var isDeadJunk: Bool {
+        self == .deadPartial || self == .deadOrphanBlob
+    }
+
+    public var badgeLabel: String? {
+        switch self {
+        case .deadPartial: "PARTIAL"
+        case .deadOrphanBlob: "ORPHAN BLOB"
+        case .staleModel: "IDLE"
+        case .activeModel: nil
+        }
+    }
+}
+
+public struct LocalLLMItem: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let provider: LocalLLMProvider
+    public let name: String
+    public let detail: String
+    public let path: String
+    public let ollamaModelRef: String?
+    public let sizeBytes: Int64
+    public let modifiedAt: Date?
+    public let idleDays: Int?
+    public let health: LocalLLMHealthState
+    public let isDirectory: Bool
+
+    public init(
+        id: String,
+        provider: LocalLLMProvider,
+        name: String,
+        detail: String,
+        path: String,
+        ollamaModelRef: String? = nil,
+        sizeBytes: Int64,
+        modifiedAt: Date? = nil,
+        idleDays: Int? = nil,
+        health: LocalLLMHealthState,
+        isDirectory: Bool = false
+    ) {
+        self.id = id
+        self.provider = provider
+        self.name = name
+        self.detail = detail
+        self.path = path
+        self.ollamaModelRef = ollamaModelRef
+        self.sizeBytes = sizeBytes
+        self.modifiedAt = modifiedAt
+        self.idleDays = idleDays
+        self.health = health
+        self.isDirectory = isDirectory
+    }
+}
+
+public struct LocalLLMOverview: Sendable {
+    public let items: [LocalLLMItem]
+    public let detectedProviders: [LocalLLMProvider]
+
+    public init(items: [LocalLLMItem], detectedProviders: [LocalLLMProvider]) {
+        self.items = items
+        self.detectedProviders = detectedProviders
+    }
+
+    public static let empty = LocalLLMOverview(items: [], detectedProviders: [])
+
+    public var deadItems: [LocalLLMItem] { items.filter(\.health.isDeadJunk) }
+    public var deadBytes: Int64 { deadItems.reduce(0) { $0 + $1.sizeBytes } }
+    public var staleModels: [LocalLLMItem] { items.filter { $0.health == .staleModel } }
+    public var staleBytes: Int64 { staleModels.reduce(0) { $0 + $1.sizeBytes } }
+    public var installedModels: [LocalLLMItem] { items.filter { !$0.health.isDeadJunk } }
+    public var totalBytes: Int64 { items.reduce(0) { $0 + $1.sizeBytes } }
+    public var isEmpty: Bool { items.isEmpty }
+}
+
 // MARK: - Space Lens, Treemap & Duplicate File Models
 
 public struct SpaceNode: Identifiable, Hashable, Sendable {

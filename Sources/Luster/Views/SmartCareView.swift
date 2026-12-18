@@ -12,8 +12,10 @@ struct JunkCleanupStudioView: View {
     @State private var runtimeToDelete: SimulatorRuntimeItem?
     @State private var showRuntimesExpanded = false
     @State private var showDockerExpanded = false
+    @State private var showLLMExpanded = false
     @State private var confirmPruneVolumesAlert = false
     @State private var volumeToDelete: DockerVolumeItem?
+    @State private var llmItemToDelete: LocalLLMItem?
     @State private var showSpotlessCategories = false
 
     private var theme: LusterThemeID { vm.prefs.themeID }
@@ -133,6 +135,22 @@ struct JunkCleanupStudioView: View {
         } message: {
             if let vol = volumeToDelete {
                 Text("Permanently delete Docker volume “\(vol.name)” (\(ByteFormat.string(vol.sizeBytes)))? Volumes may contain database or app data.")
+            }
+        }
+        .alert("Remove Local LLM Model?", isPresented: Binding(
+            get: { llmItemToDelete != nil },
+            set: { if !$0 { llmItemToDelete = nil } }
+        )) {
+            Button("Cancel", role: .cancel) { llmItemToDelete = nil }
+            Button(vm.prefs.moveToTrashOnly ? "Remove / Trash" : "Delete Model", role: .destructive) {
+                if let item = llmItemToDelete {
+                    llmItemToDelete = nil
+                    Task { await vm.removeLocalLLMItem(item) }
+                }
+            }
+        } message: {
+            if let item = llmItemToDelete {
+                Text("Remove \(item.provider.title) model “\(item.name)” (\(ByteFormat.string(item.sizeBytes)))? You can re-pull it anytime.")
             }
         }
     }
@@ -430,6 +448,10 @@ struct JunkCleanupStudioView: View {
 
                     if isDevMode && vm.cleanup.dockerOverview.isDaemonRunning {
                         dockerInspectorCard
+                    }
+
+                    if isDevMode && !vm.cleanup.localLLMOverview.isEmpty {
+                        localLLMInspectorCard
                     }
 
                     // 1. Actionable non-empty categories sorted largest first!
@@ -1007,6 +1029,195 @@ struct JunkCleanupStudioView: View {
                         .strokeBorder(LusterSemantic.sky.opacity(0.24), lineWidth: 0.8)
                 )
         )
+    }
+
+    // MARK: - Dev Mode: Local LLM Models & Dead Weights Inspector
+
+    private var localLLMInspectorCard: some View {
+        let llms = vm.cleanup.localLLMOverview
+
+        return VStack(spacing: 0) {
+            Button {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                    showLLMExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 11) {
+                    Image(systemName: "brain.head.profile")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(LusterSemantic.violet)
+                        .frame(width: 30, height: 30)
+                        .background(RoundedRectangle(cornerRadius: 9).fill(LusterSemantic.violet.opacity(0.16)))
+
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        HStack(spacing: 6) {
+                            Text("Local LLM Models & Dead Weights")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Color.white.opacity(0.94))
+                            if llms.deadBytes > 0 {
+                                Text("\(ByteFormat.string(llms.deadBytes)) dead")
+                                    .font(.system(size: 8.5, weight: .bold))
+                                    .foregroundStyle(LusterSemantic.amber)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1.5)
+                                    .background(Capsule().fill(LusterSemantic.amber.opacity(0.16)))
+                            }
+                            if !llms.staleModels.isEmpty {
+                                Text("\(llms.staleModels.count) idle >45d")
+                                    .font(.system(size: 8.5, weight: .bold))
+                                    .foregroundStyle(LusterSemantic.violet)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1.5)
+                                    .background(Capsule().fill(LusterSemantic.violet.opacity(0.16)))
+                            }
+                        }
+                        Text("\(llms.detectedProviders.map(\.title).joined(separator: " · ")) · \(ByteFormat.count(llms.installedModels.count, singular: "model")) · \(ByteFormat.count(llms.deadItems.count, singular: "dead blob/partial"))")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Color.white.opacity(0.46))
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Text(ByteFormat.string(llms.totalBytes))
+                        .font(.system(size: 13, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.white)
+                    Image(systemName: showLLMExpanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.46))
+                        .frame(width: 20)
+                }
+                .padding(.horizontal, 13)
+                .padding(.vertical, 11)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if showLLMExpanded {
+                Divider().overlay(Color.white.opacity(0.07))
+                VStack(alignment: .leading, spacing: 8) {
+                    if !llms.deadItems.isEmpty {
+                        HStack {
+                            Label("\(ByteFormat.count(llms.deadItems.count, singular: "dead partial / orphan blob")) · \(ByteFormat.string(llms.deadBytes)) safe to reclaim", systemImage: "exclamationmark.triangle.fill")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(LusterSemantic.amber)
+                            Spacer()
+                            Button {
+                                Task { await vm.pruneDeadLLMFiles() }
+                            } label: {
+                                Text(vm.cleanup.isPruningDeadLLMFiles ? "Cleaning…" : "Prune Dead Files")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(Color(red: 0.04, green: 0.06, blue: 0.10))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(Capsule().fill(LusterSemantic.amber))
+                            }
+                            .buttonStyle(LusterTactileButtonStyle())
+                            .disabled(vm.cleanup.isPruningDeadLLMFiles)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(LusterSemantic.amber.opacity(0.10)))
+                    }
+
+                    ForEach(llms.items) { item in
+                        localLLMRow(item)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .fill(Color.white.opacity(showLLMExpanded ? 0.065 : 0.04))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .strokeBorder(LusterSemantic.violet.opacity(0.26), lineWidth: 0.8)
+                )
+        )
+    }
+
+    private func localLLMRow(_ item: LocalLLMItem) -> some View {
+        let badgeColor = item.health.isDeadJunk ? LusterSemantic.amber : LusterSemantic.violet
+        let badgeText: String? = if let label = item.health.badgeLabel {
+            (item.health == .staleModel && item.idleDays != nil) ? "IDLE \(item.idleDays!)D" : label
+        } else {
+            nil
+        }
+
+        return HStack(spacing: 9) {
+            Image(systemName: item.provider.icon)
+                .font(.system(size: 11.5))
+                .foregroundStyle(badgeColor)
+                .frame(width: 20)
+
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 5) {
+                    Text(item.name)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.92))
+                        .lineLimit(1)
+                    Text(item.provider.title.uppercased())
+                        .font(.system(size: 7.5, weight: .bold))
+                        .foregroundStyle(Color.white.opacity(0.55))
+                        .padding(.horizontal, 4.5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(Color.white.opacity(0.08)))
+                    if let badgeText {
+                        Text(badgeText)
+                            .font(.system(size: 7.5, weight: .bold))
+                            .foregroundStyle(badgeColor)
+                            .padding(.horizontal, 4.5)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(badgeColor.opacity(0.16)))
+                    }
+                }
+                Text(item.detail)
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundStyle(Color.white.opacity(0.40))
+                    .lineLimit(1)
+            }
+            Spacer()
+            Text(ByteFormat.string(item.sizeBytes))
+                .font(.system(size: 11, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(Color.white.opacity(0.78))
+
+            if !item.path.isEmpty {
+                Button {
+                    vm.revealInFinder(item.path)
+                } label: {
+                    Image(systemName: "folder")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Color.white.opacity(0.52))
+                        .frame(width: 22, height: 22)
+                        .background(Circle().fill(Color.white.opacity(0.06)))
+                }
+                .buttonStyle(.plain)
+                .help("Reveal in Finder")
+            }
+
+            if vm.cleanup.busyLLMItemID == item.id {
+                ProgressView().controlSize(.small)
+            } else {
+                Button {
+                    if item.health.isDeadJunk {
+                        Task { await vm.removeLocalLLMItem(item) }
+                    } else {
+                        llmItemToDelete = item
+                    }
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 10))
+                        .foregroundStyle(LusterSemantic.coral)
+                        .frame(width: 22, height: 22)
+                        .background(Circle().fill(LusterSemantic.coral.opacity(0.14)))
+                }
+                .buttonStyle(.plain)
+                .help(item.health.isDeadJunk ? "Remove dead file" : "Remove local LLM model…")
+            }
+        }
+        .padding(.vertical, 3)
     }
 
     // MARK: - Expandable Category Card

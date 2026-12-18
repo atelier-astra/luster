@@ -349,6 +349,81 @@ struct AdvancedEnginesTests {
         #expect(overview.safeDeadReclaimableBytes == 120_000_000 + 900_000_000 + 2_100_000_000)
         #expect(overview.unusedVolumes.count == 1)
     }
+
+    @Test("LocalLLMService detects Ollama orphan blobs, partial pulls, HF incomplete files & preserves shared layers")
+    func localLLMDeadWeightsDetectionAndSafeCleanup() throws {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent("luster-llm-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: tmp) }
+
+        // 1. Build realistic Ollama manifest + blob graph
+        let ollamaModels = tmp.appendingPathComponent("ollama/models", isDirectory: true)
+        let blobsDir = ollamaModels.appendingPathComponent("blobs", isDirectory: true)
+        let llamaDir = ollamaModels.appendingPathComponent("manifests/registry.ollama.ai/library/llama3.2", isDirectory: true)
+        let qwenDir = ollamaModels.appendingPathComponent("manifests/registry.ollama.ai/library/qwen2.5", isDirectory: true)
+        try fm.createDirectory(at: blobsDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: llamaDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: qwenDir, withIntermediateDirectories: true)
+
+        let payload2MB = Data(repeating: 0x33, count: 2_000_000)
+        let payload1_5MB = Data(repeating: 0x44, count: 1_500_000)
+        let uniqueBlob = blobsDir.appendingPathComponent("sha256-aaaa1111")
+        let sharedBlob = blobsDir.appendingPathComponent("sha256-shared00")
+        let orphanBlob = blobsDir.appendingPathComponent("sha256-dead9999")
+        let partialBlob = blobsDir.appendingPathComponent("sha256-part8888-partial")
+        try payload2MB.write(to: uniqueBlob)
+        try payload1_5MB.write(to: sharedBlob)
+        try payload2MB.write(to: orphanBlob)
+        try payload2MB.write(to: partialBlob)
+
+        let llamaManifest = """
+        {"config":{"digest":"sha256:shared00","size":1500000},"layers":[{"digest":"sha256:aaaa1111","size":2000000}]}
+        """
+        let qwenManifest = """
+        {"config":{"digest":"sha256:shared00","size":1500000},"layers":[]}
+        """
+        try Data(llamaManifest.utf8).write(to: llamaDir.appendingPathComponent("latest"))
+        try Data(qwenManifest.utf8).write(to: qwenDir.appendingPathComponent("7b"))
+
+        let ollamaItems = LocalLLMService.scanOllama(modelsDir: ollamaModels, enforceGraceWindow: false)
+        let deadOllama = ollamaItems.filter(\.health.isDeadJunk)
+        let modelsOllama = ollamaItems.filter { !$0.health.isDeadJunk }
+        #expect(deadOllama.count == 2) // 1 orphan blob + 1 partial pull
+        #expect(deadOllama.contains { $0.health == .deadOrphanBlob && URL(fileURLWithPath: $0.path).lastPathComponent == "sha256-dead9999" })
+        #expect(deadOllama.contains { $0.health == .deadPartial && URL(fileURLWithPath: $0.path).lastPathComponent == "sha256-part8888-partial" })
+        #expect(modelsOllama.count == 2)
+        #expect(modelsOllama.contains { $0.name == "llama3.2:latest" })
+        #expect(modelsOllama.contains { $0.name == "qwen2.5:7b" })
+
+        // Prune dead files permanently in temp dir -> orphan & partial gone, models untouched!
+        let pruneRes = LocalLLMService.pruneDeadFiles(ollamaItems, moveToTrashOnly: false)
+        #expect(pruneRes.cleanedCount == 2)
+        #expect(!fm.fileExists(atPath: orphanBlob.path))
+        #expect(!fm.fileExists(atPath: partialBlob.path))
+        #expect(fm.fileExists(atPath: uniqueBlob.path))
+        #expect(fm.fileExists(atPath: sharedBlob.path))
+
+        // Removing one model offline must delete its exclusive blob while preserving shared base layers!
+        let llamaItem = try #require(modelsOllama.first { $0.name == "llama3.2:latest" })
+        let rmOutcome = LocalLLMService.removeItem(llamaItem, moveToTrashOnly: false)
+        #expect(rmOutcome.success == true)
+        #expect(!fm.fileExists(atPath: uniqueBlob.path))
+        #expect(fm.fileExists(atPath: sharedBlob.path)) // still referenced by qwen2.5:7b!
+
+        // 2. Build realistic HuggingFace Hub repo with dead .incomplete blob
+        let hfHub = tmp.appendingPathComponent("hf/hub", isDirectory: true)
+        let hfBlobs = hfHub.appendingPathComponent("models--mlx-community--Qwen2.5-Coder-32B-4bit/blobs", isDirectory: true)
+        try fm.createDirectory(at: hfBlobs, withIntermediateDirectories: true)
+        try Data(repeating: 0x11, count: 12_000_000).write(to: hfBlobs.appendingPathComponent("weights.safetensors"))
+        let hfIncomplete = hfBlobs.appendingPathComponent("interrupted.incomplete")
+        try payload2MB.write(to: hfIncomplete)
+
+        let hfItems = LocalLLMService.scanHuggingFaceHub(hubDir: hfHub, enforceGraceWindow: false)
+        #expect(hfItems.count == 2)
+        #expect(hfItems.contains { $0.health == .deadPartial && URL(fileURLWithPath: $0.path).lastPathComponent == "interrupted.incomplete" })
+        #expect(hfItems.contains { !$0.health.isDeadJunk && $0.name == "mlx-community/Qwen2.5-Coder-32B-4bit" && $0.sizeBytes >= 11_000_000 })
+    }
 }
 
 @Suite("SystemScanner Safety, Undo & Exclusions")
