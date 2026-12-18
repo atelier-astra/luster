@@ -108,6 +108,7 @@ enum ScreenshotExporter {
 
         for (filename, tab, lensMode, surface) in shots {
             vm.isShowingSettings = false
+            vm.prefs.isTranslucentGlass = false
             vm.prefs.surfaceMode = surface
             vm.selectedTab = tab
             if let lensMode {

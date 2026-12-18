@@ -11,7 +11,7 @@ public final class PreferencesStore {
     public var themeID: LusterThemeID = .atelierAstra {
         didSet { persist() }
     }
-    public var isTranslucentGlass: Bool = false {
+    public var isTranslucentGlass: Bool = true {
         didSet { persist() }
     }
     public var soundEnabled: Bool = true {
