@@ -27,7 +27,7 @@ struct MenuBarPopoverView: View {
 
             VStack(spacing: 12) {
                 HStack(spacing: 9) {
-                    StudioLusterMark(size: 18, color: palette.inkPrimary)
+                    StudioLusterMark(size: 19, color: palette.inkPrimary, gleamColor: palette.amber)
                     VStack(alignment: .leading, spacing: 0.5) {
                         Text("Luster")
                             .font(.system(size: 16, design: .serif))

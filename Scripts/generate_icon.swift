@@ -10,6 +10,23 @@ guard CommandLine.arguments.count > 1 else {
 let outputDir = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
 
+func fourPointStarPath(center: CGPoint, outerR: CGFloat, innerRatio: CGFloat = 0.27) -> CGPath {
+    let p = CGMutablePath()
+    let c = outerR * innerRatio
+    let top = CGPoint(x: center.x, y: center.y + outerR)
+    let right = CGPoint(x: center.x + outerR, y: center.y)
+    let bottom = CGPoint(x: center.x, y: center.y - outerR)
+    let left = CGPoint(x: center.x - outerR, y: center.y)
+
+    p.move(to: top)
+    p.addQuadCurve(to: right, control: CGPoint(x: center.x + c * 0.44, y: center.y + c * 0.44))
+    p.addQuadCurve(to: bottom, control: CGPoint(x: center.x + c * 0.44, y: center.y - c * 0.44))
+    p.addQuadCurve(to: left, control: CGPoint(x: center.x - c * 0.44, y: center.y - c * 0.44))
+    p.addQuadCurve(to: top, control: CGPoint(x: center.x - c * 0.44, y: center.y + c * 0.44))
+    p.closeSubpath()
+    return p
+}
+
 func renderIcon(pixelSize: Int) -> Data? {
     let size = CGFloat(pixelSize)
     guard let rep = NSBitmapImageRep(
@@ -31,136 +48,125 @@ func renderIcon(pixelSize: Int) -> Data? {
     guard let nsCtx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
     NSGraphicsContext.current = nsCtx
     let ctx = nsCtx.cgContext
-    let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    ctx.setAllowsAntialiasing(true)
+    ctx.setShouldAntialias(true)
 
+    let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
     func srgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> CGColor {
         CGColor(colorSpace: cs, components: [r, g, b, a]) ?? CGColor(red: r, green: g, blue: b, alpha: a)
     }
 
-    // macOS squircle inset
+    // Standard macOS Big Sur / Sequoia / Tahoe squircle inset
     let margin = size * 0.092
     let cardRect = CGRect(x: margin, y: margin, width: size - margin * 2, height: size - margin * 2)
-    let cr = cardRect.width * 0.225
+    let side = cardRect.width
+    let cr = side * 0.225
     let cardPath = CGPath(roundedRect: cardRect, cornerWidth: cr, cornerHeight: cr, transform: nil)
 
-    // Soft outer drop shadow
+    // Soft outer Dock drop shadow
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -size * 0.018), blur: size * 0.04, color: srgb(0, 0, 0, 0.45))
+    ctx.setShadow(
+        offset: CGSize(width: 0, height: -size * 0.018),
+        blur: size * 0.038,
+        color: srgb(0, 0, 0, 0.42)
+    )
     ctx.addPath(cardPath)
-    ctx.setFillColor(srgb(0.027, 0.043, 0.071, 1))
+    ctx.setFillColor(srgb(0.094, 0.106, 0.102))
     ctx.fillPath()
     ctx.restoreGState()
 
-    // Clip to card
+    // Clip to squircle
     ctx.saveGState()
     ctx.addPath(cardPath)
     ctx.clip()
 
-    // Deep Atelier Astra Night gradient
-    if let bg = CGGradient(
+    // Matte Mineral Blackboard vertical light falloff (#202423 -> #181B1A -> #121514)
+    if let slateGrad = CGGradient(
         colorsSpace: cs,
         colors: [
-            srgb(0.055, 0.088, 0.155, 1),
-            srgb(0.032, 0.050, 0.090, 1),
-            srgb(0.020, 0.030, 0.055, 1)
+            srgb(0.125, 0.141, 0.137),
+            srgb(0.094, 0.106, 0.102),
+            srgb(0.072, 0.082, 0.079)
         ] as CFArray,
-        locations: [0, 0.55, 1]
-    ) {
-        ctx.drawLinearGradient(bg, start: CGPoint(x: 0, y: size), end: CGPoint(x: size, y: 0), options: [])
-    }
-
-    let center = CGPoint(x: size * 0.5, y: size * 0.5)
-
-    // Holo Cyan + Studio Lamp ambient glow
-    if let glow = CGGradient(
-        colorsSpace: cs,
-        colors: [
-            srgb(0.247, 0.949, 1.0, 0.36),
-            srgb(0.247, 0.949, 1.0, 0.06),
-            srgb(0, 0, 0, 0)
-        ] as CFArray,
-        locations: [0, 0.55, 1]
-    ) {
-        ctx.drawRadialGradient(glow, startCenter: center, startRadius: 0, endCenter: center, endRadius: size * 0.44, options: [])
-    }
-
-    // Precision Horology Outer Ring + 24 Ticks
-    let ringR = size * 0.295
-    ctx.setStrokeColor(srgb(1, 1, 1, 0.16))
-    ctx.setLineWidth(max(1.0, size * 0.008))
-    ctx.strokeEllipse(in: CGRect(x: center.x - ringR, y: center.y - ringR, width: ringR * 2, height: ringR * 2))
-
-    for i in 0..<24 {
-        let ang = (CGFloat(i) / 24.0) * .pi * 2.0
-        let major = i % 6 == 0
-        let r1 = ringR + size * 0.015
-        let r2 = r1 + size * (major ? 0.032 : 0.016)
-        ctx.setStrokeColor(srgb(0.247, 0.949, 1.0, major ? 0.85 : 0.30))
-        ctx.setLineWidth(max(1.0, size * (major ? 0.009 : 0.005)))
-        ctx.setLineCap(.round)
-        ctx.move(to: CGPoint(x: center.x + cos(ang) * r1, y: center.y + sin(ang) * r1))
-        ctx.addLine(to: CGPoint(x: center.x + cos(ang) * r2, y: center.y + sin(ang) * r2))
-        ctx.strokePath()
-    }
-
-    // Luminous Sweep Arc (270°)
-    ctx.saveGState()
-    ctx.setStrokeColor(srgb(0.247, 0.949, 1.0, 0.92))
-    ctx.setLineWidth(max(1.5, size * 0.022))
-    ctx.setLineCap(.round)
-    ctx.setShadow(offset: .zero, blur: size * 0.035, color: srgb(0.247, 0.949, 1.0, 0.85))
-    ctx.addArc(center: center, radius: ringR, startAngle: .pi * 0.5, endAngle: -.pi * 0.95, clockwise: true)
-    ctx.strokePath()
-    ctx.restoreGState()
-
-    // Central Four-Point Diamond Luster Star (Holo Cyan -> White -> Studio Lamp)
-    let starR = size * 0.205
-    let innerR = size * 0.056
-    let starPath = CGMutablePath()
-    starPath.move(to: CGPoint(x: center.x, y: center.y + starR))
-    starPath.addQuadCurve(to: CGPoint(x: center.x + starR, y: center.y), control: CGPoint(x: center.x + innerR, y: center.y + innerR))
-    starPath.addQuadCurve(to: CGPoint(x: center.x, y: center.y - starR), control: CGPoint(x: center.x + innerR, y: center.y - innerR))
-    starPath.addQuadCurve(to: CGPoint(x: center.x - starR, y: center.y), control: CGPoint(x: center.x - innerR, y: center.y - innerR))
-    starPath.addQuadCurve(to: CGPoint(x: center.x, y: center.y + starR), control: CGPoint(x: center.x - innerR, y: center.y + innerR))
-    starPath.closeSubpath()
-
-    ctx.saveGState()
-    ctx.setShadow(offset: .zero, blur: size * 0.045, color: srgb(0.247, 0.949, 1.0, 0.78))
-    ctx.addPath(starPath)
-    ctx.clip()
-    if let starGrad = CGGradient(
-        colorsSpace: cs,
-        colors: [
-            srgb(0.96, 0.99, 1.0, 1.0),
-            srgb(0.247, 0.949, 1.0, 1.0),
-            srgb(1.0, 0.706, 0.369, 1.0)
-        ] as CFArray,
-        locations: [0.0, 0.55, 1.0]
+        locations: [0, 0.52, 1]
     ) {
         ctx.drawLinearGradient(
-            starGrad,
-            start: CGPoint(x: center.x - starR, y: center.y + starR),
-            end: CGPoint(x: center.x + starR, y: center.y - starR),
+            slateGrad,
+            start: CGPoint(x: cardRect.midX, y: cardRect.maxY),
+            end: CGPoint(x: cardRect.midX, y: cardRect.minY),
             options: []
         )
     }
-    ctx.restoreGState()
 
-    // Orbiting Studio Lamp Pearl on the Arc Tip
-    let pearlAng: CGFloat = -.pi * 0.95
-    let px = center.x + cos(pearlAng) * ringR
-    let py = center.y + sin(pearlAng) * ringR
-    let pr = size * 0.032
+    // Subtle procedural matte chalkboard grain (skipped on tiny 16-32px icons to stay ultra-crisp)
+    if pixelSize >= 64 {
+        var state: UInt64 = 0x517C_C1B7_2722_0A95
+        func nextRand() -> CGFloat {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return CGFloat((state >> 33) & 0xFFFF) / 65535.0
+        }
+        let grainCount = Int(min(9_000, side * 11))
+        for _ in 0..<grainCount {
+            let x = cardRect.minX + nextRand() * side
+            let y = cardRect.minY + nextRand() * side
+            let bright = nextRand() > 0.5
+            ctx.setFillColor(bright ? srgb(0.96, 0.94, 0.90, 0.028) : srgb(0.04, 0.05, 0.04, 0.042))
+            let d: CGFloat = (side >= 256 && nextRand() > 0.86) ? 1.8 : 1.1
+            ctx.fill(CGRect(x: x, y: y, width: d, height: d))
+        }
+    }
+
+    // M2 — Minimal Open Storage Ring (warm chalk #F1EDE4) + 4-Point Luster Gleam (ochre chalk #E6B668)
+    let markR = side * 0.275
+    let strokeScale: CGFloat = pixelSize <= 32 ? 0.092 : 0.068
+    let strokeW = max(1.4, side * strokeScale)
+    let optCenter = CGPoint(x: cardRect.midX - markR * 0.04, y: cardRect.midY - markR * 0.04)
+
+    // Smooth open 3/4 circle arc (104° -> -16° counter-clockwise = 240° sweep)
     ctx.saveGState()
-    ctx.setShadow(offset: .zero, blur: size * 0.03, color: srgb(1.0, 0.706, 0.369, 0.95))
-    ctx.setFillColor(srgb(1.0, 0.86, 0.62, 1))
-    ctx.fillEllipse(in: CGRect(x: px - pr, y: py - pr, width: pr * 2, height: pr * 2))
+    if pixelSize >= 128 {
+        ctx.setShadow(
+            offset: CGSize(width: 0, height: -strokeW * 0.14),
+            blur: strokeW * 0.32,
+            color: srgb(0, 0, 0, 0.42)
+        )
+    }
+    ctx.setStrokeColor(srgb(0.945, 0.929, 0.894))
+    ctx.setLineWidth(strokeW)
+    ctx.setLineCap(.round)
+    ctx.addArc(
+        center: optCenter,
+        radius: markR,
+        startAngle: 104 * .pi / 180,
+        endAngle: -16 * .pi / 180,
+        clockwise: false
+    )
+    ctx.strokePath()
     ctx.restoreGState()
 
-    // Specular Glass Rim
+    // Crisp 4-point Luster gleam in muted warm ochre chalk nestled in the cleared 44° upper-right gap
+    let starAngle: CGFloat = 44 * .pi / 180
+    let starCenter = CGPoint(
+        x: optCenter.x + cos(starAngle) * (markR * 1.02),
+        y: optCenter.y + sin(starAngle) * (markR * 1.02)
+    )
+    ctx.saveGState()
+    if pixelSize >= 128 {
+        ctx.setShadow(
+            offset: CGSize(width: 0, height: -strokeW * 0.14),
+            blur: strokeW * 0.34,
+            color: srgb(0, 0, 0, 0.44)
+        )
+    }
+    ctx.addPath(fourPointStarPath(center: starCenter, outerR: markR * 0.45, innerRatio: 0.27))
+    ctx.setFillColor(srgb(0.902, 0.714, 0.408))
+    ctx.fillPath()
+    ctx.restoreGState()
+
+    // Subtle matte specular squircle catchlight rim
     ctx.addPath(cardPath)
-    ctx.setStrokeColor(srgb(1, 1, 1, 0.24))
-    ctx.setLineWidth(max(1.0, size * 0.008))
+    ctx.setStrokeColor(srgb(0.96, 0.94, 0.90, 0.12))
+    ctx.setLineWidth(max(1.0, side * 0.006))
     ctx.strokePath()
 
     ctx.restoreGState()

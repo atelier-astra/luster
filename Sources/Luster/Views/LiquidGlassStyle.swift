@@ -238,38 +238,101 @@ struct StudioGrainOverlay: View {
     }
 }
 
-/// Crisp open-vector four-point chalk/ink Luster star emblem (with delicate secondary sparkle).
+/// Minimal Luster open-ring + four-point gleam brand mark (matches M2 Dock icon & Menu Bar emblem).
 struct StudioLusterMark: View {
     var size: CGFloat = 18
     let color: Color
+    var gleamColor: Color? = nil
 
     var body: some View {
         Canvas { ctx, sz in
             let s = min(sz.width, sz.height)
-            let cx = sz.width * 0.48
-            let cy = sz.height * 0.52
-            let starR = s * 0.42
-            let innerR = s * 0.105
+            let ringR = s * 0.37
+            let lineW = max(1.35, s * 0.095)
+            // Optical offset slightly down-left so the upper-right star visually centers the mark
+            let optCenter = CGPoint(x: sz.width * 0.5 - ringR * 0.05, y: sz.height * 0.5 + ringR * 0.05)
+
+            // Open 3/4 circle arc (in Y-down SwiftUI coordinates: +16° -> +256° sweeps bottom-left, leaving upper-right open)
+            var arc = Path()
+            arc.addArc(
+                center: optCenter,
+                radius: ringR,
+                startAngle: .degrees(16),
+                endAngle: .degrees(256),
+                clockwise: false
+            )
+            ctx.stroke(arc, with: .color(color), style: StrokeStyle(lineWidth: lineW, lineCap: .round))
+
+            // Four-point Luster gleam nestled in the cleared upper-right gap (-44° in Y-down coordinates)
+            let starAngle = -44.0 * Double.pi / 180.0
+            let sx = optCenter.x + CGFloat(cos(starAngle)) * (ringR * 1.04)
+            let sy = optCenter.y + CGFloat(sin(starAngle)) * (ringR * 1.04)
+            let outerR = ringR * 0.47
+            let ctrl = outerR * 0.27 * 0.44
 
             var star = Path()
-            star.move(to: CGPoint(x: cx, y: cy - starR))
-            star.addQuadCurve(to: CGPoint(x: cx + starR, y: cy), control: CGPoint(x: cx + innerR, y: cy - innerR))
-            star.addQuadCurve(to: CGPoint(x: cx, y: cy + starR), control: CGPoint(x: cx + innerR, y: cy + innerR))
-            star.addQuadCurve(to: CGPoint(x: cx - starR, y: cy), control: CGPoint(x: cx - innerR, y: cy + innerR))
-            star.addQuadCurve(to: CGPoint(x: cx, y: cy - starR), control: CGPoint(x: cx - innerR, y: cy - innerR))
+            star.move(to: CGPoint(x: sx, y: sy - outerR))
+            star.addQuadCurve(to: CGPoint(x: sx + outerR, y: sy), control: CGPoint(x: sx + ctrl, y: sy - ctrl))
+            star.addQuadCurve(to: CGPoint(x: sx, y: sy + outerR), control: CGPoint(x: sx + ctrl, y: sy + ctrl))
+            star.addQuadCurve(to: CGPoint(x: sx - outerR, y: sy), control: CGPoint(x: sx - ctrl, y: sy + ctrl))
+            star.addQuadCurve(to: CGPoint(x: sx, y: sy - outerR), control: CGPoint(x: sx - ctrl, y: sy - ctrl))
             star.closeSubpath()
 
-            ctx.stroke(star, with: .color(color), style: StrokeStyle(lineWidth: max(1.15, s * 0.068), lineJoin: .round))
-            ctx.fill(star, with: .color(color.opacity(0.14)))
-
-            // Tiny companion horological spark top-right
-            let dotR = s * 0.055
-            let dx = sz.width * 0.80
-            let dy = sz.height * 0.20
-            ctx.fill(Path(ellipseIn: CGRect(x: dx - dotR, y: dy - dotR, width: dotR * 2, height: dotR * 2)), with: .color(color.opacity(0.75)))
+            ctx.fill(star, with: .color(gleamColor ?? color))
         }
         .frame(width: size, height: size)
     }
+}
+
+/// Custom Retina macOS Menu Bar template icon matching Luster's open-ring + four-point gleam logo.
+@MainActor
+enum LusterMenuBarIcon {
+    static let templateImage: NSImage = {
+        let pt: CGFloat = 15
+        let img = NSImage(size: NSSize(width: pt, height: pt), flipped: false) { rect in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            ctx.setAllowsAntialiasing(true)
+            ctx.setShouldAntialias(true)
+
+            let s = min(rect.width, rect.height)
+            let ringR = s * 0.36
+            let lineW: CGFloat = 1.65
+            let optCenter = CGPoint(x: rect.midX - ringR * 0.05, y: rect.midY - ringR * 0.05)
+
+            ctx.setStrokeColor(NSColor.black.cgColor)
+            ctx.setLineWidth(lineW)
+            ctx.setLineCap(.round)
+            ctx.addArc(
+                center: optCenter,
+                radius: ringR,
+                startAngle: 104 * .pi / 180,
+                endAngle: -16 * .pi / 180,
+                clockwise: false
+            )
+            ctx.strokePath()
+
+            let starAngle: CGFloat = 44 * .pi / 180
+            let sx = optCenter.x + cos(starAngle) * (ringR * 1.04)
+            let sy = optCenter.y + sin(starAngle) * (ringR * 1.04)
+            let outerR = ringR * 0.48
+            let ctrl = outerR * 0.27 * 0.44
+
+            let star = CGMutablePath()
+            star.move(to: CGPoint(x: sx, y: sy + outerR))
+            star.addQuadCurve(to: CGPoint(x: sx + outerR, y: sy), control: CGPoint(x: sx + ctrl, y: sy + ctrl))
+            star.addQuadCurve(to: CGPoint(x: sx, y: sy - outerR), control: CGPoint(x: sx + ctrl, y: sy - ctrl))
+            star.addQuadCurve(to: CGPoint(x: sx - outerR, y: sy), control: CGPoint(x: sx - ctrl, y: sy - ctrl))
+            star.addQuadCurve(to: CGPoint(x: sx, y: sy + outerR), control: CGPoint(x: sx - ctrl, y: sy + ctrl))
+            star.closeSubpath()
+
+            ctx.addPath(star)
+            ctx.setFillColor(NSColor.black.cgColor)
+            ctx.fillPath()
+            return true
+        }
+        img.isTemplate = true
+        return img
+    }()
 }
 
 /// Crisp flat ink/chalk bordered stamp badge (`SAFE`, `DEAD`, `ORPHAN`, `IDLE 45D`, `RUNNING`).

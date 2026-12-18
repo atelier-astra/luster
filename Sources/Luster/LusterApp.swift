@@ -161,7 +161,7 @@ struct LusterApp: App {
             MenuBarPopoverView(vm: vm)
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: "sparkles")
+                Image(nsImage: LusterMenuBarIcon.templateImage)
                 let text = vm.menuBarLabel
                 if !text.isEmpty {
                     Text(text)

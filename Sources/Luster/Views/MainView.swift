@@ -117,7 +117,7 @@ struct MainView: View {
                 VStack {
                     Spacer()
                     HStack(spacing: 10) {
-                        StudioLusterMark(size: 13, color: palette.inkPrimary)
+                        StudioLusterMark(size: 14, color: palette.inkPrimary, gleamColor: palette.amber)
                         Text(banner)
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(palette.inkPrimary)
@@ -206,7 +206,7 @@ struct MainView: View {
                                 vm.isSidebarCollapsed = false
                             }
                         } label: {
-                            StudioLusterMark(size: 19, color: palette.inkPrimary)
+                            StudioLusterMark(size: 20, color: palette.inkPrimary, gleamColor: palette.amber)
                                 .frame(width: 28, height: 24)
                                 .contentShape(Rectangle())
                         }
@@ -242,7 +242,7 @@ struct MainView: View {
                     .padding(.bottom, 12)
                 } else {
                     HStack(spacing: 9) {
-                        StudioLusterMark(size: 19, color: palette.inkPrimary)
+                        StudioLusterMark(size: 20, color: palette.inkPrimary, gleamColor: palette.amber)
 
                         Text("Luster")
                             .font(.system(size: 18, design: .serif))
