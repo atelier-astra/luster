@@ -332,6 +332,36 @@ public final class LusterViewModel {
         }
     }
 
+    public func stopPodmanMachine(_ machine: PodmanMachineItem) async {
+        guard let res = await cleanup.stopPodmanMachine(machine) else { return }
+        if res.success {
+            if prefs.soundEnabled { audio.playChime(bright: false) }
+            showBanner(res.message)
+        } else {
+            showBanner("Podman notice: \(res.message)")
+        }
+    }
+
+    public func removePodmanMachine(_ machine: PodmanMachineItem) async {
+        guard let res = await cleanup.removePodmanMachine(machine) else { return }
+        telemetry.refreshStorage()
+        if res.success {
+            if machine.diskBytes > 0 {
+                prefs.recordCleanup(
+                    permanentBytes: machine.diskBytes,
+                    trashedBytes: 0,
+                    count: 1,
+                    summary: "Podman Machine · \(machine.name)"
+                )
+            }
+            if prefs.soundEnabled { audio.playChime(bright: true) }
+            showBanner("Removed Podman machine \(machine.name) (\(ByteFormat.string(machine.diskBytes)))")
+            await cleanup.runDevJunkScan(projectRoots: prefs.projectRoots, excludedPaths: prefs.excludedPathSet)
+        } else {
+            showBanner("Podman notice: \(res.message)")
+        }
+    }
+
     public func pruneDeadLLMFiles() async {
         guard let res = await cleanup.pruneDeadLLMFiles(
             moveToTrashOnly: prefs.moveToTrashOnly,

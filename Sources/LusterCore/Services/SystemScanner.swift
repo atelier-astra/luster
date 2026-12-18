@@ -870,22 +870,29 @@ public enum SystemScanner {
     }
 
     private static func scanAIAndContainerCaches(home: URL) async -> [CleanableItem] {
-        let candidates: [(String, String, String)] = [
-            ("HuggingFace Model Cache", ".cache/huggingface", "Local ML models · opt-in"),
-            ("Ollama Local Models", ".ollama/models", "Local LLM weights · opt-in"),
-            ("Docker Desktop Disk Image", "Library/Containers/com.docker.docker/Data/vms", "Stop Docker before cleaning"),
-            ("Podman Machine VM Images", ".local/share/containers/podman/machine", "Stop Podman machine before cleaning"),
-            ("Podman Local Storage", ".local/share/containers/storage", "Podman container storage · opt-in"),
-            ("OrbStack VM Data", "OrbStack", "Local Linux/Docker VMs · opt-in"),
-            ("Android Emulator System Images", "Library/Android/sdk/system-images", "AVD images · opt-in")
+        let candidates: [(String, String, Int64, String)] = [
+            ("HuggingFace Model Cache", ".cache/huggingface", 10_000_000, "Local ML models · opt-in"),
+            ("Ollama Local Models", ".ollama/models", 10_000_000, "Local LLM weights · opt-in"),
+            ("Docker Desktop Disk Image", "Library/Containers/com.docker.docker/Data/vms", 10_000_000, "Stop Docker before cleaning"),
+            ("Podman Machine VM Images", ".local/share/containers/podman/machine", 10_000_000, "Stop Podman machine before cleaning"),
+            ("Podman Local Storage", ".local/share/containers/storage", 10_000_000, "Podman container storage · opt-in"),
+            ("OrbStack VM Data", "OrbStack", 10_000_000, "Local Linux/Docker VMs · opt-in"),
+            ("Minikube ISO & Preload Cache", ".minikube/cache", 5_000_000, "Rebuildable local K8s ISO & image tarballs"),
+            ("Minikube VM Disks", ".minikube/machines", 10_000_000, "Stop Minikube before cleaning"),
+            ("Helm Chart Cache", "Library/Caches/helm", 2_000_000, "Rebuildable Helm repo & chart cache"),
+            ("kubectl Discovery Cache", ".kube/cache", 1_000_000, "Rebuildable kubectl OpenAPI cache"),
+            ("kubectl HTTP Cache", ".kube/http-cache", 1_000_000, "Rebuildable kubectl HTTP cache"),
+            ("Lima / Colima VM Data", ".lima", 10_000_000, "Stop Colima/Lima VMs before cleaning"),
+            ("Rancher Desktop Cache", "Library/Caches/rancher-desktop", 10_000_000, "Rancher Desktop cache · opt-in"),
+            ("Android Emulator System Images", "Library/Android/sdk/system-images", 10_000_000, "AVD images · opt-in")
         ]
         var out: [CleanableItem] = []
-        for (label, rel, note) in candidates {
+        for (label, rel, minBytes, note) in candidates {
             if let item = singleFolderItem(
                 name: label,
                 url: home.appendingPathComponent(rel),
                 category: .aiAndContainerCaches,
-                minBytes: 10_000_000,
+                minBytes: minBytes,
                 selected: false,
                 warningNote: note
             ) {

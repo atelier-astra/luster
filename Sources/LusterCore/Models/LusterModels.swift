@@ -664,6 +664,33 @@ public struct DockerVolumeItem: Identifiable, Hashable, Sendable {
     }
 }
 
+public struct PodmanMachineItem: Identifiable, Hashable, Sendable {
+    public let name: String
+    public let vmType: String
+    public let isRunning: Bool
+    public let lastUp: String
+    public let diskBytes: Int64
+    public let configuredDiskBytes: Int64
+
+    public var id: String { name }
+
+    public init(
+        name: String,
+        vmType: String,
+        isRunning: Bool,
+        lastUp: String,
+        diskBytes: Int64,
+        configuredDiskBytes: Int64 = 0
+    ) {
+        self.name = name
+        self.vmType = vmType
+        self.isRunning = isRunning
+        self.lastUp = lastUp
+        self.diskBytes = diskBytes
+        self.configuredDiskBytes = configuredDiskBytes
+    }
+}
+
 public struct DockerOverview: Sendable {
     public let engine: ContainerEngineKind
     public let isCLIInstalled: Bool
@@ -673,6 +700,7 @@ public struct DockerOverview: Sendable {
     public let images: [DockerImageItem]
     public let containers: [DockerContainerItem]
     public let volumes: [DockerVolumeItem]
+    public let machines: [PodmanMachineItem]
 
     public init(
         engine: ContainerEngineKind = .docker,
@@ -682,7 +710,8 @@ public struct DockerOverview: Sendable {
         diskSummary: [DockerDiskCategorySummary],
         images: [DockerImageItem],
         containers: [DockerContainerItem],
-        volumes: [DockerVolumeItem]
+        volumes: [DockerVolumeItem],
+        machines: [PodmanMachineItem] = []
     ) {
         self.engine = engine
         self.isCLIInstalled = isCLIInstalled
@@ -692,6 +721,7 @@ public struct DockerOverview: Sendable {
         self.images = images
         self.containers = containers
         self.volumes = volumes
+        self.machines = machines
     }
 
     public static func empty(engine: ContainerEngineKind) -> DockerOverview {
@@ -703,7 +733,8 @@ public struct DockerOverview: Sendable {
             diskSummary: [],
             images: [],
             containers: [],
-            volumes: []
+            volumes: [],
+            machines: []
         )
     }
 
@@ -742,12 +773,16 @@ public struct DockerOverview: Sendable {
         diskSummary.reduce(0) { $0 + $1.reclaimableBytes }
     }
 
+    public var stoppedMachines: [PodmanMachineItem] { machines.filter { !$0.isRunning } }
+    public var machinesDiskBytes: Int64 { machines.reduce(0) { $0 + $1.diskBytes } }
+
     public var totalUsedBytes: Int64 {
-        diskSummary.reduce(0) { $0 + $1.sizeBytes }
+        let dfTotal = diskSummary.reduce(0) { $0 + $1.sizeBytes }
+        return dfTotal > 0 ? dfTotal : machinesDiskBytes
     }
 
     public var hasInspectableItems: Bool {
-        !images.isEmpty || !containers.isEmpty || !volumes.isEmpty || totalUsedBytes > 0
+        !images.isEmpty || !containers.isEmpty || !volumes.isEmpty || !machines.isEmpty || totalUsedBytes > 0
     }
 }
 

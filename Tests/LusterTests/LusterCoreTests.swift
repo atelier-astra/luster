@@ -441,6 +441,26 @@ struct AdvancedEnginesTests {
         #expect(overview.safeDeadReclaimableBytes == 95_000_000 + 680_000_000 + 900_000_000)
         #expect(overview.engine == .podman)
         #expect(overview.unusedVolumes.count == 1)
+
+        // Podman machine list JSON (including fractional ISO8601 LastUp & stopped VM)
+        let machineJSON = """
+        [
+          {
+            "Name": "podman-machine-default",
+            "Running": false,
+            "LastUp": "2025-05-01T15:25:30.581871+02:00",
+            "VMType": "applehv",
+            "DiskSize": "99857989632"
+          }
+        ]
+        """
+        let machines = DevToolchainService.parsePodmanMachines(from: machineJSON)
+        #expect(machines.count == 1)
+        #expect(machines[0].name == "podman-machine-default")
+        #expect(machines[0].vmType == "applehv")
+        #expect(machines[0].isRunning == false)
+        #expect(machines[0].lastUp.hasPrefix("Last up "))
+        #expect(machines[0].configuredDiskBytes == 99_857_989_632)
     }
 
     @Test("LocalLLMService detects Ollama orphan blobs, partial pulls, HF incomplete files & preserves shared layers")

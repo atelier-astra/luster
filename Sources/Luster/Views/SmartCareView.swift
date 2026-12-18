@@ -17,6 +17,7 @@ struct JunkCleanupStudioView: View {
     @State private var showLLMExpanded = false
     @State private var volumePruneEngine: ContainerEngineKind?
     @State private var volumeToDelete: (volume: DockerVolumeItem, engine: ContainerEngineKind)?
+    @State private var machineToDelete: PodmanMachineItem?
     @State private var llmItemToDelete: LocalLLMItem?
     @State private var showSpotlessCategories = false
 
@@ -132,7 +133,7 @@ struct JunkCleanupStudioView: View {
                             .padding(.horizontal, 28)
                     }
 
-                    if isDevMode && vm.cleanup.podmanOverview.isDaemonRunning {
+                    if isDevMode && (vm.cleanup.podmanOverview.isDaemonRunning || !vm.cleanup.podmanOverview.machines.isEmpty) {
                         containerInspectorSection(vm.cleanup.podmanOverview, isExpanded: $showPodmanExpanded)
                             .padding(.horizontal, 28)
                     }
@@ -268,6 +269,23 @@ struct JunkCleanupStudioView: View {
             }
         } message: { target in
             Text("Permanently delete \(target.engine.title) volume “\(target.volume.name)” (\(ByteFormat.string(target.volume.sizeBytes)))? Volumes may contain database or app data.")
+        }
+        .alert(
+            "Remove Podman Machine?",
+            isPresented: Binding(
+                get: { machineToDelete != nil },
+                set: { if !$0 { machineToDelete = nil } }
+            ),
+            presenting: machineToDelete
+        ) { machine in
+            Button("Cancel", role: .cancel) { machineToDelete = nil }
+            Button("Remove Machine", role: .destructive) {
+                let target = machine
+                machineToDelete = nil
+                Task { await vm.removePodmanMachine(target) }
+            }
+        } message: { machine in
+            Text("Permanently remove Podman VM “\(machine.name)” (\(ByteFormat.string(machine.diskBytes)) on disk) via podman machine rm -f? All images, containers, and volumes inside this VM will be deleted.")
         }
         .alert("Remove Local LLM Model?", isPresented: Binding(
             get: { llmItemToDelete != nil },
@@ -1226,9 +1244,15 @@ struct JunkCleanupStudioView: View {
                             StudioStampBadge(text: overview.runtimeLabel.uppercased(), tint: engineTint)
                             if overview.runningContainers.count > 0 {
                                 StudioStampBadge(text: "\(overview.runningContainers.count) RUNNING", tint: palette.sage)
+                            } else if !overview.isDaemonRunning && !overview.machines.isEmpty {
+                                StudioStampBadge(text: "VM STOPPED", tint: palette.amber)
                             }
                         }
-                        Text("\(ByteFormat.count(overview.images.count, singular: "image")) · \(ByteFormat.count(overview.containers.count, singular: "container")) · \(ByteFormat.count(overview.volumes.count, singular: "volume")) · \(ByteFormat.string(overview.totalReclaimableBytes)) reclaimable")
+                        Text(
+                            overview.isDaemonRunning
+                                ? "\(ByteFormat.count(overview.images.count, singular: "image")) · \(ByteFormat.count(overview.containers.count, singular: "container")) · \(ByteFormat.count(overview.volumes.count, singular: "volume")) · \(ByteFormat.string(overview.totalReclaimableBytes)) reclaimable"
+                                : "\(ByteFormat.count(overview.machines.count, singular: "Podman VM")) · \(overview.machines.first?.lastUp ?? "Stopped") · Remove idle VM to reclaim disk"
+                        )
                             .font(.system(size: 10.5))
                             .foregroundStyle(palette.inkSecondary)
                             .lineLimit(1)
@@ -1274,6 +1298,11 @@ struct JunkCleanupStudioView: View {
                             }
                         }
                         .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(palette.hairline, lineWidth: 0.8))
+                    }
+
+                    if !overview.machines.isEmpty {
+                        dockerSubheader("PODMAN MACHINES (\(overview.machines.count))")
+                        ForEach(overview.machines) { m in podmanMachineRow(m) }
                     }
 
                     if !overview.containers.isEmpty {
@@ -1329,6 +1358,55 @@ struct JunkCleanupStudioView: View {
             .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
             .tracking(1.0)
             .foregroundStyle(palette.inkTertiary)
+    }
+
+    private func podmanMachineRow(_ machine: PodmanMachineItem) -> some View {
+        let busyKey = vm.cleanup.containerBusyKey(engine: .podman, id: "machine:\(machine.name)")
+        return HStack(spacing: 8) {
+            Circle()
+                .fill(machine.isRunning ? palette.sage : palette.amber)
+                .frame(width: 6, height: 6)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text(machine.name)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(palette.inkPrimary)
+                        .lineLimit(1)
+                    StudioStampBadge(text: machine.vmType.uppercased(), tint: palette.plum)
+                    StudioStampBadge(
+                        text: machine.isRunning ? "RUNNING" : "STOPPED",
+                        tint: machine.isRunning ? palette.sage : palette.amber
+                    )
+                }
+                Text(machine.lastUp)
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundStyle(palette.inkTertiary)
+            }
+            Spacer()
+            if machine.diskBytes > 0 {
+                Text(ByteFormat.string(machine.diskBytes))
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(palette.inkSecondary)
+            }
+            if vm.cleanup.busyDockerID == busyKey {
+                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 18, enabled: vm.prefs.subtleMotionEnabled)
+            } else {
+                if machine.isRunning {
+                    Button("Stop") { Task { await vm.stopPodmanMachine(machine) } }
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(palette.amber)
+                        .padding(.horizontal, 7).padding(.vertical, 2.5)
+                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(palette.amber.opacity(0.45), lineWidth: 0.75))
+                        .buttonStyle(.plain)
+                }
+                Button { machineToDelete = machine } label: {
+                    Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(palette.terracotta).frame(width: 22, height: 22)
+                }
+                .buttonStyle(.plain)
+                .help("Remove Podman machine (podman machine rm -f)…")
+            }
+        }
+        .padding(.vertical, 3)
     }
 
     private func dockerContainerRow(_ c: DockerContainerItem, engine: ContainerEngineKind) -> some View {

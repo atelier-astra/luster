@@ -49,7 +49,12 @@ public enum DevToolchainService {
 
         func badge(for overview: DockerOverview, stoppedLabel: String) -> String {
             guard overview.isCLIInstalled else { return "Not installed" }
-            guard overview.isDaemonRunning else { return stoppedLabel }
+            if !overview.isDaemonRunning {
+                if overview.machinesDiskBytes >= 1_000_000 {
+                    return "\(ByteFormat.string(overview.machinesDiskBytes)) VM stopped"
+                }
+                return stoppedLabel
+            }
             if overview.safeDeadReclaimableBytes >= 1_000_000 {
                 return "\(ByteFormat.string(overview.safeDeadReclaimableBytes)) dead"
             }
@@ -182,6 +187,17 @@ public enum DevToolchainService {
             arguments: ["info", "--format", "json"],
             timeoutSeconds: 3.0
         )
+        let machineRes = runCommand(
+            executable: podmanPath,
+            arguments: ["machine", "list", "--format", "json"],
+            timeoutSeconds: 3.5
+        )
+        let machineBaseDir = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".local/share/containers/podman/machine", isDirectory: true)
+        let machines = machineRes.status == 0
+            ? parsePodmanMachines(from: machineRes.stdout, machineBaseDir: machineBaseDir)
+            : []
+
         let hasDesktopApp = FileManager.default.fileExists(atPath: "/Applications/Podman Desktop.app")
         let runtimeLabel = hasDesktopApp ? "Podman Desktop" : "Podman"
 
@@ -194,7 +210,8 @@ public enum DevToolchainService {
                 diskSummary: [],
                 images: [],
                 containers: [],
-                volumes: []
+                volumes: [],
+                machines: machines
             )
         }
 
@@ -223,8 +240,31 @@ public enum DevToolchainService {
             diskSummary: diskSummary,
             images: images,
             containers: containers,
-            volumes: volumes
+            volumes: volumes,
+            machines: machines
         )
+    }
+
+    public static func stopPodmanMachine(name: String) -> (success: Bool, message: String) {
+        guard let podman = resolveExecutable("podman") else {
+            return (false, "Podman CLI is not installed.")
+        }
+        let res = runCommand(executable: podman, arguments: ["machine", "stop", name], timeoutSeconds: 30)
+        if res.status == 0 {
+            return (true, "Stopped Podman machine \(name).")
+        }
+        return (false, res.stderr.isEmpty ? "Could not stop Podman machine \(name)." : res.stderr)
+    }
+
+    public static func removePodmanMachine(name: String) -> (success: Bool, message: String) {
+        guard let podman = resolveExecutable("podman") else {
+            return (false, "Podman CLI is not installed.")
+        }
+        let res = runCommand(executable: podman, arguments: ["machine", "rm", "-f", name], timeoutSeconds: 30)
+        if res.status == 0 {
+            return (true, "Removed Podman machine \(name).")
+        }
+        return (false, res.stderr.isEmpty ? "Could not remove Podman machine \(name)." : res.stderr)
     }
 
     // MARK: - Toolchain Prune Actions
@@ -810,6 +850,66 @@ public enum DevToolchainService {
         return out.sorted { lhs, rhs in
             if lhs.isInUse != rhs.isInUse { return !lhs.isInUse && rhs.isInUse }
             return lhs.sizeBytes > rhs.sizeBytes
+        }
+    }
+
+    public static func parsePodmanMachines(
+        from jsonText: String,
+        machineBaseDir: URL? = nil,
+        now: Date = Date()
+    ) -> [PodmanMachineItem] {
+        let isoWithFrac = ISO8601DateFormatter()
+        isoWithFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let isoPlain = ISO8601DateFormatter()
+        isoPlain.formatOptions = [.withInternetDateTime]
+
+        var out: [PodmanMachineItem] = []
+        for obj in decodeJSONObjects(from: jsonText) {
+            guard let name = obj["Name"] as? String, !name.isEmpty else { continue }
+            let vmType = (obj["VMType"] as? String) ?? "applehv"
+            let running = (obj["Running"] as? Bool) ?? false
+            let configuredDisk = parseFlexibleBytes(obj["DiskSize"])
+
+            let lastUpLabel: String = {
+                if running { return "Running now" }
+                if let raw = obj["LastUp"] as? String, !raw.isEmpty {
+                    if let d = isoWithFrac.date(from: raw) ?? isoPlain.date(from: raw) {
+                        return "Last up \(relativeAgeString(unixSeconds: d.timeIntervalSince1970, now: now))"
+                    }
+                    return raw
+                }
+                return "Stopped"
+            }()
+
+            // Measure real physical APFS blocks consumed by this machine's VM disk image(s)
+            var physicalDisk: Int64 = 0
+            if let baseDir = machineBaseDir {
+                let vmDir = baseDir.appendingPathComponent(vmType, isDirectory: true)
+                let fm = FileManager.default
+                if let entries = try? fm.contentsOfDirectory(at: vmDir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+                    for entry in entries where entry.lastPathComponent.localizedCaseInsensitiveContains(name) {
+                        physicalDisk += SystemScanner.sizeOfItem(at: entry, maxEntries: 50, maxDepth: 2).bytes
+                    }
+                }
+                if physicalDisk == 0 && fm.fileExists(atPath: vmDir.path) {
+                    physicalDisk = SystemScanner.sizeOfItem(at: vmDir, maxEntries: 200, maxDepth: 3).bytes
+                }
+            }
+
+            out.append(
+                PodmanMachineItem(
+                    name: name,
+                    vmType: vmType,
+                    isRunning: running,
+                    lastUp: lastUpLabel,
+                    diskBytes: physicalDisk,
+                    configuredDiskBytes: configuredDisk
+                )
+            )
+        }
+        return out.sorted { lhs, rhs in
+            if lhs.isRunning != rhs.isRunning { return lhs.isRunning && !rhs.isRunning }
+            return lhs.diskBytes > rhs.diskBytes
         }
     }
 

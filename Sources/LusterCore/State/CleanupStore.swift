@@ -278,6 +278,34 @@ public final class CleanupStore {
         return res
     }
 
+    public func stopPodmanMachine(_ machine: PodmanMachineItem) async -> (success: Bool, message: String)? {
+        guard busyDockerID == nil else { return nil }
+        busyDockerID = containerBusyKey(engine: .podman, id: "machine:\(machine.name)")
+        let name = machine.name
+        let res = await Task.detached(priority: .userInitiated) {
+            DevToolchainService.stopPodmanMachine(name: name)
+        }.value
+        busyDockerID = nil
+        if res.success {
+            await refreshDockerOverview()
+        }
+        return res
+    }
+
+    public func removePodmanMachine(_ machine: PodmanMachineItem) async -> (success: Bool, message: String)? {
+        guard busyDockerID == nil else { return nil }
+        busyDockerID = containerBusyKey(engine: .podman, id: "machine:\(machine.name)")
+        let name = machine.name
+        let res = await Task.detached(priority: .userInitiated) {
+            DevToolchainService.removePodmanMachine(name: name)
+        }.value
+        busyDockerID = nil
+        if res.success {
+            await refreshDockerOverview()
+        }
+        return res
+    }
+
     public func refreshLocalLLMs(excludedPaths: Set<String> = []) async {
         let exclusions = excludedPaths
         let overview = await Task.detached(priority: .userInitiated) {
