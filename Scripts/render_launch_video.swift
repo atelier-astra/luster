@@ -981,7 +981,7 @@ func renderFrame(_ ctx: CGContext, t: Double) {
         }
 
         let urlP = easeOutCubic(progress(t, 27.55, 28.2))
-        drawText(ctx, "github.com/kevin123george/luster", x: Wf * 0.5, topY: 730, font: fontMono, color: rgba(0.45, 0.96, 0.94, CGFloat(urlP * fadeOut * 0.84)), align: .center)
+        drawText(ctx, "github.com/atelier-astra/luster", x: Wf * 0.5, topY: 730, font: fontMono, color: rgba(0.45, 0.96, 0.94, CGFloat(urlP * fadeOut * 0.84)), align: .center)
         drawText(ctx, "ATELIER ASTRA  ·  MACOS 14.0+  ·  UNIVERSAL BINARY", x: Wf * 0.5, topY: 774, font: makeFont(size: 12, weight: .semibold, design: .rounded), color: rgba(1, 1, 1, CGFloat(urlP * fadeOut * 0.38)), tracking: 3.0, align: .center)
     }
 

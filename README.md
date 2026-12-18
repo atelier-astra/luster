@@ -4,7 +4,7 @@
 
 **Luster** is a native macOS system cleaner, visual storage treemap, exact duplicate finder, Docker & local LLM pruner, app uninstaller, and live Mach/IOKit telemetry & active TCP port monitor — built in pure Swift 6, SwiftUI, AppKit, Darwin `getattrlistbulk(2)` / `libproc`, Quartz Quick Look, CryptoKit, and `AVAudioEngine` under an adaptive **Archival Drafting Paper & Matte Blackboard** design system. Zero subscriptions, zero background bloat, instant `⌘K` Command Palette, and Trash-first safety defaults with **`⌘Z` Undo**.
 
-🌐 **Website:** [kevin123george.github.io/luster](https://kevin123george.github.io/luster/)
+🌐 **Website:** [atelier-astra.github.io/luster](https://atelier-astra.github.io/luster/)
 
 | Smart Care (Archival Paper) | Space Lens Treemap | Live Monitor & Active Ports |
 | :---: | :---: | :---: |
@@ -17,9 +17,9 @@
 ## Install via Homebrew (Recommended · macOS 14.0+ Universal)
 
 ```bash
-brew tap kevin123george/tap
-brew trust kevin123george/tap
-brew install --cask kevin123george/tap/luster
+brew tap atelier-astra/tap
+brew trust atelier-astra/tap
+brew install --cask atelier-astra/tap/luster
 ```
 
 *(Ad-hoc signed: if macOS Gatekeeper prompts on first launch, clear quarantine once with `xattr -cr /Applications/Luster.app`.)*
@@ -28,7 +28,7 @@ Upgrade anytime with `brew upgrade --cask luster`.
 
 ### Manual Download (DMG)
 
-1. Download **`Luster-3.1.0.dmg`** from [GitHub Releases](https://github.com/kevin123george/luster/releases/latest).
+1. Download **`Luster-3.1.0.dmg`** from [GitHub Releases](https://github.com/atelier-astra/luster/releases/latest).
 2. Open the disk image and drag **Luster.app** into **Applications**.
 3. **First launch note (ad-hoc signed):** Luster is distributed ad-hoc signed without paid Apple notarization. If macOS Gatekeeper blocks the first launch (manual DMG installs), clear the quarantine attribute or right-click → **Open**:
    ```bash

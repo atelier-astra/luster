@@ -37,7 +37,7 @@ All notable changes to **Luster** by Atelier Astra are documented in this file.
 - **Local LLM Models & Dead Weights Inspector (`LocalLLMService`)**: Inspects Ollama manifests & blob dependency graphs to safely detect and prune orphaned blobs & partial downloads without touching shared layers, detects interrupted HuggingFace / MLX `.incomplete` files & cached model repos, and surfaces LM Studio, Jan, and GPT4All GGUF weights.
 
 ### Distribution & Testing
-- **Homebrew Cask Onboarding**: Distributed via `brew install --cask kevin123george/tap/luster` alongside Universal (`arm64` + `x86_64`) `.dmg` releases and `SHA256SUMS.txt`.
+- **Homebrew Cask Onboarding**: Distributed via `brew install --cask atelier-astra/tap/luster` alongside Universal (`arm64` + `x86_64`) `.dmg` releases and `SHA256SUMS.txt`.
 - **Expanded 20-Test Swift Testing Suite**: Added unit tests for Docker NDJSON parsing, Ollama OCI orphan-blob graph preservation, HuggingFace `.incomplete` detection, and v3 `surfaceMode` backwards-compatible preference persistence (20/20 Release tests passing, zero warnings).
 
 ## [2.0.0] — 2026-12-17
