@@ -299,7 +299,7 @@ struct SpaceLensView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 7) {
                 if vm.spaceLens.isScanning {
-                    StudioOrbIndicator(kind: .scanning, palette: palette, size: 14, enabled: vm.prefs.subtleMotionEnabled)
+                    StudioOrbIndicator(kind: .scanning, palette: palette, size: 18, enabled: vm.prefs.subtleMotionEnabled)
                 }
                 Text(vm.spaceLens.totalBytes > 0 ? "\(ByteFormat.string(vm.spaceLens.totalBytes)) mapped" : "Mapping…")
                     .font(.system(size: 11.5, weight: .medium, design: .monospaced))
@@ -447,7 +447,7 @@ struct SpaceLensView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 if vm.spaceLens.isScanning {
-                    StudioOrbIndicator(kind: .scanning, palette: palette, size: 14, enabled: vm.prefs.subtleMotionEnabled)
+                    StudioOrbIndicator(kind: .scanning, palette: palette, size: 18, enabled: vm.prefs.subtleMotionEnabled)
                 }
                 Text(vm.spaceLens.totalBytes > 0 ? "\(ByteFormat.string(vm.spaceLens.totalBytes)) mapped" : "Proportional Storage Map")
                     .font(.system(size: 11.5, weight: .medium, design: .monospaced))
@@ -849,14 +849,14 @@ struct SpaceLensView: View {
     }
 
     private func scanningPlaceholder(_ text: String) -> some View {
-        VStack(spacing: 12) {
-            StudioOrbIndicator(kind: .scanning, palette: palette, size: 34, enabled: vm.prefs.subtleMotionEnabled)
-            Text(text)
-                .font(.system(size: 13, design: .serif))
-                .italic()
-                .foregroundStyle(palette.inkSecondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        StudioMosaicLoader(
+            statusText: text,
+            orbKind: .scanning,
+            palette: palette,
+            enabled: vm.prefs.subtleMotionEnabled,
+            cellSize: 18
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     private func emptyPlaceholder(_ text: String) -> some View {

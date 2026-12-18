@@ -26,15 +26,14 @@ struct AppsManagerView: View {
             Rectangle().fill(palette.hairline).frame(height: 1)
 
             if vm.apps.isScanning && !vm.apps.hasScanned {
-                Spacer()
-                VStack(spacing: 12) {
-                    StudioOrbIndicator(kind: .scanning, palette: palette, size: 34, enabled: vm.prefs.subtleMotionEnabled)
-                    Text("Indexing installed applications, containers & leftovers…")
-                        .font(.system(size: 13, design: .serif))
-                        .italic()
-                        .foregroundStyle(palette.inkSecondary)
-                }
-                Spacer()
+                StudioMosaicLoader(
+                    statusText: "Indexing applications & containers…",
+                    orbKind: .scanning,
+                    palette: palette,
+                    enabled: vm.prefs.subtleMotionEnabled,
+                    cellSize: 18
+                )
+                .padding(24)
             } else if vm.apps.appsSubTab == 0 {
                 HStack(spacing: 0) {
                     appListPanel
@@ -213,7 +212,7 @@ struct AppsManagerView: View {
             } label: {
                 HStack(spacing: 5) {
                     if vm.apps.isScanning {
-                        StudioOrbIndicator(kind: .scanning, palette: palette, size: 13, enabled: vm.prefs.subtleMotionEnabled)
+                        StudioOrbIndicator(kind: .scanning, palette: palette, size: 16, enabled: vm.prefs.subtleMotionEnabled)
                     } else {
                         Image(systemName: "arrow.clockwise").font(.system(size: 10))
                     }

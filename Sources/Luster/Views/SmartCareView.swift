@@ -286,11 +286,11 @@ struct JunkCleanupStudioView: View {
                             StudioOrbIndicator(
                                 kind: isCleaning ? .cleaning : .scanning,
                                 palette: palette,
-                                size: 24,
+                                size: 30,
                                 enabled: vm.prefs.subtleMotionEnabled
                             )
-                            .padding(.leading, 2)
-                            .offset(y: 1)
+                            .padding(.leading, 4)
+                            .offset(y: 2)
                         }
                     }
 
@@ -308,7 +308,7 @@ struct JunkCleanupStudioView: View {
                     } label: {
                         HStack(spacing: 7) {
                             if isCleaning {
-                                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 15, enabled: vm.prefs.subtleMotionEnabled)
+                                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 17, enabled: vm.prefs.subtleMotionEnabled)
                             }
                             Text(isCleaning ? "Cleaning…" : (selectedCount > 0 ? "Clean \(ByteFormat.string(selectedBytes))" : "Clean Selected"))
                                 .font(.system(size: 12, weight: .semibold))
@@ -348,7 +348,7 @@ struct JunkCleanupStudioView: View {
                     } label: {
                         HStack(spacing: 7) {
                             if isScanning {
-                                StudioOrbIndicator(kind: .scanning, palette: palette, size: 15, enabled: vm.prefs.subtleMotionEnabled)
+                                StudioOrbIndicator(kind: .scanning, palette: palette, size: 17, enabled: vm.prefs.subtleMotionEnabled)
                             }
                             Text(isScanning ? "Scanning…" : "Rescan")
                                 .font(.system(size: 12, weight: .medium))
@@ -440,7 +440,7 @@ struct JunkCleanupStudioView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 5) {
                             if running {
-                                StudioOrbIndicator(kind: .working, palette: palette, size: 13, enabled: vm.prefs.subtleMotionEnabled)
+                                StudioOrbIndicator(kind: .working, palette: palette, size: 16, enabled: vm.prefs.subtleMotionEnabled)
                             }
                             Text(tool.kind.title)
                                 .font(.system(size: 11, weight: .medium))
@@ -478,7 +478,7 @@ struct JunkCleanupStudioView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 5) {
                             if vm.cleanup.isPruningDeadLLMFiles {
-                                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 13, enabled: vm.prefs.subtleMotionEnabled)
+                                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 16, enabled: vm.prefs.subtleMotionEnabled)
                             }
                             Text("Dead Local LLMs")
                                 .font(.system(size: 11, weight: .medium))
@@ -878,7 +878,7 @@ struct JunkCleanupStudioView: View {
                     .foregroundStyle(palette.inkSecondary)
             }
             if vm.cleanup.busyDockerID == c.id {
-                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 14, enabled: vm.prefs.subtleMotionEnabled)
+                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 18, enabled: vm.prefs.subtleMotionEnabled)
             } else if c.isRunning {
                 Button("Stop") { Task { await vm.stopOrKillDockerContainer(c, forceKill: false) } }
                     .font(.system(size: 10, weight: .medium))
@@ -926,7 +926,7 @@ struct JunkCleanupStudioView: View {
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(palette.inkSecondary)
             if vm.cleanup.busyDockerID == img.id {
-                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 14, enabled: vm.prefs.subtleMotionEnabled)
+                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 18, enabled: vm.prefs.subtleMotionEnabled)
             } else if !img.isInUse {
                 Button { Task { await vm.removeDockerImage(img) } } label: {
                     Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(palette.terracotta).frame(width: 22, height: 22)
@@ -953,7 +953,7 @@ struct JunkCleanupStudioView: View {
                 .font(.system(size: 10.5, design: .monospaced))
                 .foregroundStyle(palette.inkSecondary)
             if vm.cleanup.busyDockerID == vol.name {
-                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 14, enabled: vm.prefs.subtleMotionEnabled)
+                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 18, enabled: vm.prefs.subtleMotionEnabled)
             } else if !vol.isInUse {
                 Button { volumeToDelete = vol } label: {
                     Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(palette.terracotta).frame(width: 22, height: 22)
@@ -1089,7 +1089,7 @@ struct JunkCleanupStudioView: View {
             }
 
             if vm.cleanup.busyLLMItemID == item.id {
-                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 14, enabled: vm.prefs.subtleMotionEnabled)
+                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 18, enabled: vm.prefs.subtleMotionEnabled)
             } else {
                 Button {
                     if item.health.isDeadJunk {
@@ -1167,7 +1167,7 @@ struct JunkCleanupStudioView: View {
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(palette.inkSecondary)
                             if vm.cleanup.deletingRuntimeID == rt.id {
-                                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 14, enabled: vm.prefs.subtleMotionEnabled)
+                                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 18, enabled: vm.prefs.subtleMotionEnabled)
                             } else if rt.isDeletable {
                                 Button { runtimeToDelete = rt } label: {
                                     Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(palette.terracotta).frame(width: 22, height: 22)

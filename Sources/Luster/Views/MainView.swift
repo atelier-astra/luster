@@ -768,32 +768,74 @@ struct MainView: View {
                         )
                         .padding(.top, 4)
 
-                        // Live Beta Motion Preview Strip (visible only inside Preferences)
-                        HStack(spacing: 0) {
-                            motionPreviewChip(title: "Scan", detail: "Lighthouse", kind: .scanning)
-                            Rectangle().fill(palette.hairline).frame(width: 0.75)
-                            motionPreviewChip(title: "Clean", detail: "Squeeze", kind: .cleaning)
-                            Rectangle().fill(palette.hairline).frame(width: 0.75)
-                            motionPreviewChip(title: "Work", detail: "Gyro", kind: .working)
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(palette.surfaceSubtle)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                        .strokeBorder(palette.hairline, lineWidth: 0.8)
+                        // Live Beta Motion Lab Preview (visible only inside Preferences)
+                        VStack(spacing: 10) {
+                            HStack(spacing: 8) {
+                                StudioOrbPill(
+                                    text: "Working…",
+                                    kind: .working,
+                                    palette: palette,
+                                    enabled: vm.prefs.subtleMotionEnabled,
+                                    orbSize: 26,
+                                    expandToFill: true
                                 )
-                        )
-                        .studioBorderBeam(
-                            active: true,
-                            enabled: vm.prefs.subtleMotionEnabled,
-                            cornerRadius: 7,
-                            tint: palette.amber.opacity(0.82),
-                            secondaryTint: palette.sage,
-                            lineWidth: 1.15,
-                            duration: 3.8
-                        )
+                                StudioOrbPill(
+                                    text: "Solving…",
+                                    kind: .scanning,
+                                    palette: palette,
+                                    enabled: vm.prefs.subtleMotionEnabled,
+                                    orbSize: 26,
+                                    expandToFill: true
+                                )
+                                StudioOrbPill(
+                                    text: "Cleaning…",
+                                    kind: .cleaning,
+                                    palette: palette,
+                                    enabled: vm.prefs.subtleMotionEnabled,
+                                    orbSize: 26,
+                                    expandToFill: true
+                                )
+                            }
+
+                            // Mini Mechanic Pixel-Mosaic Loader Preview (matches Space Lens & Apps scan backdrop)
+                            StudioMosaicLoader(
+                                statusText: "Mapping storage…",
+                                orbKind: .scanning,
+                                palette: palette,
+                                enabled: vm.prefs.subtleMotionEnabled,
+                                cellSize: 11,
+                                showStatusPill: false
+                            )
+                            .frame(height: 54)
+                            .overlay(alignment: .center) {
+                                Text("MECHANIC MOSAIC · SCAN REVEAL")
+                                    .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                                    .tracking(1.1)
+                                    .foregroundStyle(palette.inkSecondary)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 3.5)
+                                    .background(Capsule().fill(palette.surfaceElevated.opacity(0.88)))
+                                    .overlay(Capsule().strokeBorder(palette.hairline, lineWidth: 0.75))
+                            }
+                            .background(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(palette.surfaceSubtle)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                            .strokeBorder(palette.hairline, lineWidth: 0.8)
+                                    )
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .studioBorderBeam(
+                                active: true,
+                                enabled: vm.prefs.subtleMotionEnabled,
+                                cornerRadius: 7,
+                                tint: palette.amber.opacity(0.82),
+                                secondaryTint: palette.sage,
+                                lineWidth: 1.15,
+                                duration: 3.8
+                            )
+                        }
                         .padding(.top, 4)
                     }
 
@@ -1081,28 +1123,6 @@ struct MainView: View {
             .help("Remove")
         }
         .padding(.vertical, 7)
-    }
-
-    private func motionPreviewChip(title: String, detail: String, kind: StudioOrbKind) -> some View {
-        HStack(spacing: 10) {
-            StudioOrbIndicator(
-                kind: kind,
-                palette: palette,
-                size: 24,
-                enabled: vm.prefs.subtleMotionEnabled
-            )
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(palette.inkPrimary)
-                Text(detail)
-                    .font(.system(size: 9.5, design: .monospaced))
-                    .foregroundStyle(palette.inkTertiary)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .center)
-        .padding(.vertical, 10)
-        .padding(.horizontal, 10)
     }
 
     private func prefToggle(title: String, subtitle: String, isOn: Binding<Bool>) -> some View {

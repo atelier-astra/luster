@@ -477,7 +477,7 @@ struct SystemMonitorView: View {
                             }
                             Spacer()
                             if vm.cleanup.isEmptyingTrash {
-                                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 14, enabled: vm.prefs.subtleMotionEnabled)
+                                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 18, enabled: vm.prefs.subtleMotionEnabled)
                             } else if vm.cleanup.trashItemCount > 0 {
                                 StudioStampBadge(text: "EMPTY", tint: palette.terracotta)
                             }
@@ -522,7 +522,7 @@ struct SystemMonitorView: View {
                                 Spacer()
 
                                 if running {
-                                    StudioOrbIndicator(kind: .working, palette: palette, size: 14, enabled: vm.prefs.subtleMotionEnabled)
+                                    StudioOrbIndicator(kind: .working, palette: palette, size: 18, enabled: vm.prefs.subtleMotionEnabled)
                                 } else {
                                     Image(systemName: task == .inspectLocalSnapshots ? "chevron.right" : "play")
                                         .font(.system(size: 10, weight: .semibold))
@@ -578,16 +578,14 @@ struct SystemMonitorView: View {
                 Rectangle().fill(palette.hairline).frame(height: 1)
 
                 if vm.telemetry.isLoadingSnapshots {
-                    Spacer()
-                    VStack(spacing: 10) {
-                        StudioOrbIndicator(kind: .scanning, palette: palette, size: 30, enabled: vm.prefs.subtleMotionEnabled)
-                        Text("Reading APFS snapshot timeline…")
-                            .font(.system(size: 13, design: .serif))
-                            .italic()
-                            .foregroundStyle(palette.inkSecondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    Spacer()
+                    StudioMosaicLoader(
+                        statusText: "Reading APFS snapshot timeline…",
+                        orbKind: .scanning,
+                        palette: palette,
+                        enabled: vm.prefs.subtleMotionEnabled,
+                        cellSize: 15
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 } else if vm.telemetry.apfsSnapshots.isEmpty {
                     Spacer()
                     VStack(spacing: 6) {
@@ -642,7 +640,7 @@ struct SystemMonitorView: View {
                     Button { Task { await vm.thinAPFSSnapshots() } } label: {
                         HStack(spacing: 6) {
                             if vm.telemetry.isThinningSnapshots {
-                                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 14, enabled: vm.prefs.subtleMotionEnabled)
+                                StudioOrbIndicator(kind: .cleaning, palette: palette, size: 18, enabled: vm.prefs.subtleMotionEnabled)
                             } else {
                                 Image(systemName: "scissors").font(.system(size: 11))
                             }
