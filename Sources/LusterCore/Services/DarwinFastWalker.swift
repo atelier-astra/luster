@@ -130,6 +130,33 @@ public enum DarwinFastWalker {
         ptr[0] == 46 && (length == 1 || ptr[1] == 0 || (ptr[1] == 46 && (length == 2 || ptr[2] == 0)))
     }
 
+    /// Skips macOS APFS volume-group mounts and virtual root directories that would double-count
+    /// `/System/Volumes/Data` or traverse external drives/devfs when scanning `/` or `/System`.
+    @inline(__always)
+    private static func shouldSkipSystemVirtualDir(parentPath: String, name: String) -> Bool {
+        if parentPath == "/" {
+            return name == "Volumes"
+                || name == "dev"
+                || name == "net"
+                || name == "home"
+                || name == ".vol"
+        }
+        if parentPath == "/System" {
+            return name == "Volumes"
+        }
+        return false
+    }
+
+    @inline(__always)
+    private static func shouldSkipSystemVirtualPath(_ fullPath: String) -> Bool {
+        fullPath == "/System/Volumes"
+            || fullPath == "/Volumes"
+            || fullPath == "/dev"
+            || fullPath == "/net"
+            || fullPath == "/home"
+            || fullPath == "/.vol"
+    }
+
     @inline(__always)
     private static func shouldSkipLargeFileDir(
         namePtr: UnsafePointer<CChar>,
@@ -154,7 +181,10 @@ public enum DarwinFastWalker {
         maxDepth: Int = 10,
         allowParallel: Bool = true
     ) -> (bytes: Int64, count: Int, truncated: Bool) {
-        let path = url.path
+        let path = url.standardizedFileURL.path
+        if shouldSkipSystemVirtualPath(path) {
+            return (0, 0, false)
+        }
         var rootStat = stat()
         guard lstat(path, &rootStat) == 0 else {
             return (0, 0, false)
@@ -185,6 +215,7 @@ public enum DarwinFastWalker {
         if !allowParallel || maxEntries < 5_000 || maxDepth <= 0 {
             let single = sizeSingleThreaded(
                 rootFD: rootFD,
+                rootPath: path,
                 rootDev: rootDev,
                 attrList: baseAttrList,
                 maxEntries: maxEntries,
@@ -246,7 +277,9 @@ public enum DarwinFastWalker {
                     if !isMount && entry.dev == rootDev, let namePtr = entry.namePtr, entry.nameLen > 0 {
                         if !isDotOrDotDot(namePtr, length: entry.nameLen) {
                             let name = decodeName(namePtr, length: entry.nameLen)
-                            seedDirs.append((rootPrefix + name, 1))
+                            if !shouldSkipSystemVirtualDir(parentPath: path, name: name) {
+                                seedDirs.append((rootPrefix + name, 1))
+                            }
                         }
                     }
                 }
@@ -258,55 +291,14 @@ public enum DarwinFastWalker {
             return (totalBytes, max(1, fileCount), truncated)
         }
 
-        // Try non-blocking acquisition of up to 5 helper slots (never blocks or deadlocks!)
-        let desiredHelpers = min(5, max(0, seedDirs.count == 1 && maxDepth >= 2 ? 5 : seedDirs.count - 1))
-        var acquiredHelpers = 0
-        for _ in 0..<desiredHelpers {
-            if extraWorkerSlots.wait(timeout: .now()) == .success {
-                acquiredHelpers += 1
-            } else {
-                break
-            }
-        }
-
-        // If no helper slots are free (sibling parallel scans are already saturating the 6 APFS slots),
-        // walk cleanly inline with zero lock overhead using the already-allocated buffer.
-        if acquiredHelpers == 0 {
-            var arena: [CChar] = []
-            arena.reserveCapacity(16_384)
-            for (dirPath, depth) in seedDirs {
-                if Task.isCancelled || visited >= maxEntries {
-                    truncated = true
-                    break
-                }
-                let fd = open(dirPath, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-                if fd >= 0 {
-                    walkSubtreeSerial(
-                        fd: fd,
-                        depth: depth,
-                        rootDev: rootDev,
-                        attrList: &rootAttr,
-                        buffer: rootBuf,
-                        maxEntries: maxEntries,
-                        maxDepth: maxDepth,
-                        nameArena: &arena,
-                        totalBytes: &totalBytes,
-                        fileCount: &fileCount,
-                        visited: &visited,
-                        truncated: &truncated,
-                        seenHardlinks: &seenHardlinks
-                    )
-                    close(fd)
-                }
-            }
-            return (totalBytes, max(1, fileCount), truncated)
-        }
-
-        // Multi-core work-stealing pool (1 calling thread + `acquiredHelpers` helper threads)
+        // Multi-core work-stealing pool with dynamic non-blocking helper recruitment:
+        // starts immediately on the calling thread and recruits up to 5 free APFS helper
+        // slots as soon as sibling scans finish or deep subtrees fan out.
         final class SizePool: @unchecked Sendable {
             let cond = NSCondition()
             var queue: [(path: String, depth: Int)]
             var activeWorkers = 0
+            var spawnedHelpers = 0
             var totalBytes: Int64
             var fileCount: Int
             var visited: Int
@@ -330,6 +322,27 @@ public enum DarwinFastWalker {
                 self.truncated = false
                 self.seenHardlinks = hardlinks
                 self.maxEntries = maxEntries
+            }
+
+            func tryReserveHelperSlots(maxHelpers: Int = 5) -> Int {
+                cond.lock()
+                defer { cond.unlock() }
+                guard !cancelled, visited < maxEntries else { return 0 }
+                let room = maxHelpers - spawnedHelpers
+                guard room > 0 else { return 0 }
+                let waiting = queue.count
+                let target = min(room, waiting)
+                guard target > 0 else { return 0 }
+                var granted = 0
+                for _ in 0..<target {
+                    if DarwinFastWalker.extraWorkerSlots.wait(timeout: .now()) == .success {
+                        spawnedHelpers += 1
+                        granted += 1
+                    } else {
+                        break
+                    }
+                }
+                return granted
             }
 
             func popJob(isPrimary: Bool) -> (path: String, depth: Int)? {
@@ -416,6 +429,24 @@ public enum DarwinFastWalker {
             }
         }
 
+        final class WorkerLauncher: @unchecked Sendable {
+            var body: (@Sendable (Bool) -> Void)?
+
+            func launch(_ count: Int, group: DispatchGroup) {
+                guard count > 0, let work = body else { return }
+                for _ in 0..<count {
+                    group.enter()
+                    DarwinFastWalker.walkerQueue.async {
+                        defer {
+                            DarwinFastWalker.extraWorkerSlots.signal()
+                            group.leave()
+                        }
+                        work(false)
+                    }
+                }
+            }
+        }
+
         let pool = SizePool(
             queue: seedDirs,
             bytes: totalBytes,
@@ -424,6 +455,8 @@ public enum DarwinFastWalker {
             hardlinks: seenHardlinks,
             maxEntries: maxEntries
         )
+        let group = DispatchGroup()
+        let launcher = WorkerLauncher()
 
         @Sendable func runWorker(isPrimary: Bool) {
             var localAttr = makeAttrList()
@@ -501,11 +534,13 @@ public enum DarwinFastWalker {
 
             while !stop, let (dirPath, depth) = pool.popJob(isPrimary: isPrimary) {
                 defer { pool.finishJob() }
+                launcher.launch(pool.tryReserveHelperSlots(), group: group)
                 let fd = open(dirPath, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
                 guard fd >= 0 else { continue }
 
-                // Expand depth-1 directories onto the shared queue so one giant subfolder fans out across all cores!
-                if depth == 1 && maxDepth >= 2 {
+                // Expand depth-1 & depth-2 directories onto the shared queue so giant subtrees
+                // (e.g. /Users/astra/Library or ~/Library/Application Support) fan out across all cores!
+                if depth <= 2 && depth < maxDepth {
                     var subJobs: [(String, Int)] = []
                     let dirPrefix = dirPath.hasSuffix("/") ? dirPath : dirPath + "/"
                     while !stop {
@@ -537,15 +572,18 @@ public enum DarwinFastWalker {
                                 let isMount = (entry.mountStatus & UInt32(DIR_MNTSTATUS_MNTPOINT)) != 0
                                 if !isMount && entry.dev == rootDev, let namePtr = entry.namePtr, entry.nameLen > 0, !isDotOrDotDot(namePtr, length: entry.nameLen) {
                                     let name = decodeName(namePtr, length: entry.nameLen)
-                                    subJobs.append((dirPrefix + name, 2))
+                                    if !shouldSkipSystemVirtualDir(parentPath: dirPath, name: name) {
+                                        subJobs.append((dirPrefix + name, depth + 1))
+                                    }
                                 }
                             }
                             entryPtr = entryEnd
                         }
                     }
                     close(fd)
-                    if !stop {
+                    if !stop && !subJobs.isEmpty {
                         pool.pushJobs(subJobs)
+                        launcher.launch(pool.tryReserveHelperSlots(), group: group)
                     }
                 } else {
                     walkLocal(fd: fd, depth: depth)
@@ -562,17 +600,8 @@ public enum DarwinFastWalker {
             )
         }
 
-        let group = DispatchGroup()
-        for _ in 0..<acquiredHelpers {
-            group.enter()
-            walkerQueue.async {
-                defer {
-                    extraWorkerSlots.signal()
-                    group.leave()
-                }
-                runWorker(isPrimary: false)
-            }
-        }
+        launcher.body = runWorker
+        launcher.launch(pool.tryReserveHelperSlots(), group: group)
         runWorker(isPrimary: true)
         group.wait()
 
@@ -581,6 +610,7 @@ public enum DarwinFastWalker {
 
     private static func sizeSingleThreaded(
         rootFD: Int32,
+        rootPath: String,
         rootDev: dev_t,
         attrList: attrlist,
         maxEntries: Int,
@@ -602,6 +632,7 @@ public enum DarwinFastWalker {
         walkSubtreeSerial(
             fd: rootFD,
             depth: 0,
+            guardedParentPath: (rootPath == "/" || rootPath == "/System") ? rootPath : nil,
             rootDev: rootDev,
             attrList: &localAttr,
             buffer: buffer,
@@ -622,6 +653,7 @@ public enum DarwinFastWalker {
     private static func walkSubtreeSerial(
         fd: Int32,
         depth: Int,
+        guardedParentPath: String?,
         rootDev: dev_t,
         attrList: inout attrlist,
         buffer: UnsafeMutableRawPointer,
@@ -636,7 +668,7 @@ public enum DarwinFastWalker {
         unsupportedFS: inout Bool
     ) {
         let arenaStart = nameArena.count
-        var offsets: [Int] = []
+        var offsets: [(offset: Int, nextGuard: String?)] = []
 
         while true {
             if Task.isCancelled || visited >= maxEntries {
@@ -677,7 +709,18 @@ public enum DarwinFastWalker {
                     if !isMount && entry.dev == rootDev {
                         if depth < maxDepth {
                             if let namePtr = entry.namePtr, entry.nameLen > 0, !isDotOrDotDot(namePtr, length: entry.nameLen) {
-                                offsets.append(nameArena.count)
+                                var nextGuard: String? = nil
+                                if let parent = guardedParentPath {
+                                    let name = decodeName(namePtr, length: entry.nameLen)
+                                    if shouldSkipSystemVirtualDir(parentPath: parent, name: name) {
+                                        entryPtr = entryEnd
+                                        continue
+                                    }
+                                    if parent == "/" && name == "System" {
+                                        nextGuard = "/System"
+                                    }
+                                }
+                                offsets.append((nameArena.count, nextGuard))
                                 nameArena.append(contentsOf: UnsafeBufferPointer(start: namePtr, count: entry.nameLen))
                                 if nameArena.last != 0 { nameArena.append(0) }
                             }
@@ -690,7 +733,7 @@ public enum DarwinFastWalker {
             }
         }
 
-        for off in offsets {
+        for (off, nextGuard) in offsets {
             if Task.isCancelled || visited >= maxEntries {
                 truncated = true
                 break
@@ -703,6 +746,7 @@ public enum DarwinFastWalker {
                 walkSubtreeSerial(
                     fd: childFD,
                     depth: depth + 1,
+                    guardedParentPath: nextGuard,
                     rootDev: rootDev,
                     attrList: &attrList,
                     buffer: buffer,
@@ -725,6 +769,7 @@ public enum DarwinFastWalker {
     private static func walkSubtreeSerial(
         fd: Int32,
         depth: Int,
+        guardedParentPath: String?,
         rootDev: dev_t,
         attrList: inout attrlist,
         buffer: UnsafeMutableRawPointer,
@@ -741,6 +786,7 @@ public enum DarwinFastWalker {
         walkSubtreeSerial(
             fd: fd,
             depth: depth,
+            guardedParentPath: guardedParentPath,
             rootDev: rootDev,
             attrList: &attrList,
             buffer: buffer,
@@ -835,7 +881,8 @@ public enum DarwinFastWalker {
                     {
                         var dirName: String?
                         if !shouldSkipLargeFileDir(namePtr: namePtr, nameLen: entry.nameLen, includeHidden: includeHidden, decodedName: &dirName),
-                           let dirName
+                           let dirName,
+                           !shouldSkipSystemVirtualDir(parentPath: rootPath, name: dirName)
                         {
                             seedDirs.append((rootPrefix + dirName, 1))
                         }
@@ -994,7 +1041,8 @@ public enum DarwinFastWalker {
                             {
                                 var dirName: String?
                                 if !shouldSkipLargeFileDir(namePtr: namePtr, nameLen: entry.nameLen, includeHidden: includeHidden, decodedName: &dirName),
-                                   let dirName
+                                   let dirName,
+                                   !shouldSkipSystemVirtualDir(parentPath: dirPath, name: dirName)
                                 {
                                     let off = arena.count
                                     arena.append(contentsOf: UnsafeBufferPointer(start: namePtr, count: entry.nameLen))
@@ -1071,7 +1119,8 @@ public enum DarwinFastWalker {
                                 {
                                     var dirName: String?
                                     if !shouldSkipLargeFileDir(namePtr: namePtr, nameLen: entry.nameLen, includeHidden: includeHidden, decodedName: &dirName),
-                                       let dirName
+                                       let dirName,
+                                       !shouldSkipSystemVirtualDir(parentPath: dirPath, name: dirName)
                                     {
                                         subJobs.append((dirPrefix + dirName, 2))
                                     }
@@ -1177,6 +1226,10 @@ public enum DarwinFastWalker {
                 }
                 let info = Int32(entry.pointee.fts_info)
                 if info == FTS_D {
+                    if let pPtr = entry.pointee.fts_path, shouldSkipSystemVirtualPath(String(cString: pPtr)) {
+                        fts_set(fts, entry, FTS_SKIP)
+                        continue
+                    }
                     if Int(entry.pointee.fts_level) > maxDepth {
                         truncated = true
                         fts_set(fts, entry, FTS_SKIP)

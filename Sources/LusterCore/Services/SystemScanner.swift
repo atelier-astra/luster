@@ -993,9 +993,31 @@ public enum SystemScanner {
                     }
                 }
 
+                // macOS marks /opt, /private, and /usr with UF_HIDDEN on Macintosh HD (/); include them explicitly
+                // so full-disk Space Lens maps Homebrew, Docker/Podman, VM/var data, and /usr accurately.
+                if !includeHidden && normalizedRoot.path == "/" {
+                    for hiddenRootName in ["opt", "private", "usr"] {
+                        let extraURL = URL(fileURLWithPath: "/\(hiddenRootName)", isDirectory: true)
+                        if fm.fileExists(atPath: extraURL.path),
+                           !children.contains(where: { $0.lastPathComponent == hiddenRootName }) {
+                            children.append(extraURL)
+                        }
+                    }
+                }
+
+                let excludedRootNames: Set<String> = {
+                    if normalizedRoot.path == "/" {
+                        return ["Volumes", "dev", "net", "home", ".vol"]
+                    }
+                    if normalizedRoot.path == "/System" {
+                        return ["Volumes"]
+                    }
+                    return []
+                }()
+
                 let filteredChildren: [(Int, URL, Bool, Date?)] = children.enumerated().compactMap { idx, child in
                     let name = child.lastPathComponent
-                    if name == ".DS_Store" || name == ".localized" { return nil }
+                    if name == ".DS_Store" || name == ".localized" || excludedRootNames.contains(name) { return nil }
                     guard let rv = try? child.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey]),
                           rv.isSymbolicLink != true
                     else { return nil }
@@ -1017,7 +1039,9 @@ public enum SystemScanner {
                         group.addTask {
                             guard !Task.isCancelled else { return nil }
                             let (idx, child, isDir, modDate) = item
-                            let measured = sizeOfItem(at: child, maxEntries: 120_000, maxDepth: 10)
+                            // High APFS cap (5M entries / 64 levels) so heavy ~/Library, ~/projects,
+                            // /Users, and /Applications directories map completely without premature truncation.
+                            let measured = sizeOfItem(at: child, maxEntries: 5_000_000, maxDepth: 64)
                             guard measured.bytes > 0 else { return nil }
                             return .node(
                                 SpaceNode(
@@ -1082,8 +1106,8 @@ public enum SystemScanner {
             at: rootURL,
             minBytes: minBytes,
             includeHidden: includeHidden,
-            maxDepth: 6,
-            maxEntries: 100_000,
+            maxDepth: 12,
+            maxEntries: 500_000,
             limit: 30
         )
         if !bulkHits.isEmpty {
@@ -1689,6 +1713,43 @@ public enum SystemScanner {
         )
     }
 
+    /// Returns true for critical macOS and user root directories that Space Lens and deletion APIs must never trash.
+    public static func isProtectedRootPath(_ rawPath: String) -> Bool {
+        let path = URL(fileURLWithPath: rawPath).standardizedFileURL.path
+        if path == "/" || path == "/System" || path.hasPrefix("/System/") {
+            return true
+        }
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        let protectedRoots: Set<String> = [
+            "/Applications",
+            "/Library",
+            "/Users",
+            "/opt",
+            "/private",
+            "/private/var",
+            "/private/etc",
+            "/usr",
+            "/bin",
+            "/sbin",
+            "/Volumes",
+            "/dev",
+            home,
+            home + "/Library",
+            home + "/Library/Caches",
+            home + "/Library/Logs",
+            home + "/Library/Logs/DiagnosticReports",
+            home + "/Library/Saved Application State",
+            home + "/Library/Application Support",
+            home + "/Library/Application Support/MobileSync",
+            home + "/Library/Application Support/MobileSync/Backup",
+            home + "/.Trash",
+            home + "/Downloads",
+            home + "/Desktop",
+            home + "/Documents"
+        ]
+        return protectedRoots.contains(path)
+    }
+
     public static func trashPaths(_ paths: [(path: String, sizeBytes: Int64)]) -> TrashPathsResult {
         let fm = FileManager.default
         var trashedPaths = Set<String>()
@@ -1699,6 +1760,10 @@ public enum SystemScanner {
 
         for entry in paths {
             let url = URL(fileURLWithPath: entry.path).standardizedFileURL
+            if isProtectedRootPath(url.path) {
+                errors.append("\(url.lastPathComponent.isEmpty ? url.path : url.lastPathComponent): Refused to remove protected system root directory")
+                continue
+            }
             guard fm.fileExists(atPath: url.path) else { continue }
             do {
                 var resulting: NSURL?

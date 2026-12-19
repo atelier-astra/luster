@@ -83,7 +83,8 @@ struct SpaceLensView: View {
         .onKeyPress(characters: .init(charactersIn: "\u{7F}")) { press in
             guard press.modifiers.contains(.command),
                   vm.spaceLens.displayMode != .duplicates,
-                  let node = vm.spaceLens.selectedNode
+                  let node = vm.spaceLens.selectedNode,
+                  canTrash(node)
             else { return .ignored }
             nodeToTrash = node
             return .handled
@@ -300,19 +301,124 @@ struct SpaceLensView: View {
         }
     }
 
+    // MARK: - Root Scope Bar & Mapped Disk Context
+
+    private func canTrash(_ node: SpaceNode) -> Bool {
+        !SystemScanner.isProtectedRootPath(node.path)
+    }
+
+    private var isAtHomeRoot: Bool {
+        let homePath = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        return vm.spaceLens.currentURL.standardizedFileURL.path == homePath
+    }
+
+    private var isAtSystemRoot: Bool {
+        vm.spaceLens.currentURL.standardizedFileURL.path == "/"
+    }
+
+    private var isInsideHome: Bool {
+        let homePath = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        let cur = vm.spaceLens.currentURL.standardizedFileURL.path
+        return cur == homePath || cur.hasPrefix(homePath + "/")
+    }
+
+    private var rootScopeSwitcher: some View {
+        let homeURL = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
+        let rootURL = URL(fileURLWithPath: "/", isDirectory: true)
+        let scopes: [(String, URL, Bool)] = [
+            ("Home", homeURL, isInsideHome),
+            ("Macintosh HD", rootURL, !isInsideHome)
+        ]
+
+        return HStack(spacing: 0) {
+            ForEach(Array(scopes.enumerated()), id: \.element.0) { idx, scope in
+                Button {
+                    guard vm.spaceLens.currentURL.standardizedFileURL.path != scope.1.path else { return }
+                    Task { await vm.scanSpaceLens(at: scope.1, pushStack: true) }
+                } label: {
+                    Text(scope.0)
+                        .font(.system(size: 10.5, weight: scope.2 ? .semibold : .regular))
+                        .foregroundStyle(scope.2 ? palette.ctaInk : palette.inkSecondary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(scope.2 ? palette.ctaFill : Color.clear)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if idx < scopes.count - 1 {
+                    Rectangle()
+                        .fill(palette.hairlineStrong)
+                        .frame(width: 0.75)
+                }
+            }
+        }
+        .background(palette.surfaceElevated.opacity(0.65))
+        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .strokeBorder(palette.hairlineStrong, lineWidth: 0.8)
+        )
+        .fixedSize(horizontal: true, vertical: true)
+    }
+
+    @ViewBuilder
+    private var mappedStatusContext: some View {
+        let usedBytes = vm.telemetry.storage.usedBytes
+        let mappedBytes = vm.spaceLens.totalBytes
+        let gapBytes = max(0, usedBytes - mappedBytes)
+
+        if !vm.prefs.showHiddenInSpaceLens {
+            Button {
+                Task { await vm.toggleSpaceLensHidden() }
+            } label: {
+                Text("Dotfiles hidden · Show")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(palette.amber)
+                    .lineLimit(1)
+            }
+            .buttonStyle(.plain)
+            .help("Hidden folders like .android, .ollama, .cache, and .local are currently excluded")
+        } else if !vm.spaceLens.isScanning && mappedBytes > 0 && isAtHomeRoot && gapBytes > 5_000_000_000 {
+            Button {
+                Task { await vm.scanSpaceLens(at: URL(fileURLWithPath: "/", isDirectory: true), pushStack: true) }
+            } label: {
+                Text("~\(ByteFormat.string(gapBytes)) outside Home · View Macintosh HD")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(palette.inkTertiary)
+                    .lineLimit(1)
+            }
+            .buttonStyle(.plain)
+            .help("Your SSD has \(ByteFormat.string(usedBytes)) used total. Click to inspect /Applications, /Library, /opt, and /System.")
+        } else if !vm.spaceLens.isScanning && mappedBytes > 0 && isAtSystemRoot && gapBytes > 5_000_000_000 {
+            let suffix = vm.cleanup.hasFullDiskAccess
+                ? "in APFS snapshots, VM swap & system"
+                : "in system, VM swap & restricted folders"
+            Text("~\(ByteFormat.string(gapBytes)) \(suffix)")
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(palette.inkTertiary)
+                .lineLimit(1)
+                .help("Total SSD used: \(ByteFormat.string(usedBytes)). Unmapped space includes macOS APFS system volumes (VM/Preboot/Recovery), local snapshots, and root-protected paths.")
+        }
+    }
+
     // MARK: - Architectural Paper-Cut / Chalk-Block Treemap
 
     private var treemapPanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 7) {
+        let hasApprox = vm.spaceLens.nodes.contains(where: \.isApproximate)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 9) {
+                rootScopeSwitcher
                 if vm.spaceLens.isScanning {
-                    StudioOrbIndicator(kind: .scanning, palette: palette, size: 18, enabled: vm.prefs.subtleMotionEnabled)
+                    StudioOrbIndicator(kind: .scanning, palette: palette, size: 16, enabled: vm.prefs.subtleMotionEnabled)
                 }
-                Text(vm.spaceLens.totalBytes > 0 ? "\(ByteFormat.string(vm.spaceLens.totalBytes)) mapped" : "Mapping…")
+                Text(vm.spaceLens.totalBytes > 0 ? "\(ByteFormat.string(vm.spaceLens.totalBytes, approximate: hasApprox)) mapped" : "Mapping…")
                     .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                     .foregroundStyle(palette.inkSecondary)
                     .studioNumericRoll(value: vm.spaceLens.totalBytes, enabled: vm.prefs.subtleMotionEnabled)
-                Spacer()
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                mappedStatusContext
             }
 
             if vm.spaceLens.isScanning && vm.spaceLens.nodes.isEmpty {
@@ -468,8 +574,10 @@ struct SpaceLensView: View {
                         Button("Quick Look Preview") { QuickLookCoordinator.shared.preview(path: node.path) }
                     }
                     Button("Reveal in Finder") { vm.revealInFinder(node.path) }
-                    Divider()
-                    Button("Move to Trash…", role: .destructive) { nodeToTrash = node }
+                    if canTrash(node) {
+                        Divider()
+                        Button("Move to Trash…", role: .destructive) { nodeToTrash = node }
+                    }
                 } else if tile.isOther {
                     Button("View All Remaining Items in List") {
                         vm.spaceLens.displayMode = .list
@@ -484,17 +592,20 @@ struct SpaceLensView: View {
     // MARK: - List View Panel (Flat Hairline-Ruled Storage Map)
 
     private var folderBreakdownPanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
+        let hasApprox = vm.spaceLens.nodes.contains(where: \.isApproximate)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 9) {
+                rootScopeSwitcher
                 if vm.spaceLens.isScanning {
-                    StudioOrbIndicator(kind: .scanning, palette: palette, size: 18, enabled: vm.prefs.subtleMotionEnabled)
+                    StudioOrbIndicator(kind: .scanning, palette: palette, size: 16, enabled: vm.prefs.subtleMotionEnabled)
                 }
-                Text(vm.spaceLens.totalBytes > 0 ? "\(ByteFormat.string(vm.spaceLens.totalBytes)) mapped" : "Proportional Storage Map")
+                Text(vm.spaceLens.totalBytes > 0 ? "\(ByteFormat.string(vm.spaceLens.totalBytes, approximate: hasApprox)) mapped" : "Proportional Storage Map")
                     .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                     .foregroundStyle(palette.inkSecondary)
                     .studioNumericRoll(value: vm.spaceLens.totalBytes, enabled: vm.prefs.subtleMotionEnabled)
+                    .lineLimit(1)
 
-                Spacer()
+                Spacer(minLength: 6)
 
                 if vm.spaceLens.nodes.count > 8 {
                     HStack(spacing: 5) {
@@ -503,6 +614,7 @@ struct SpaceLensView: View {
                             .foregroundStyle(palette.inkTertiary)
                         TextField("Filter…", text: $filterText)
                             .textFieldStyle(.plain)
+                            .focusEffectDisabled()
                             .font(.system(size: 11))
                             .foregroundStyle(palette.inkPrimary)
                         if !filterText.isEmpty {
@@ -518,6 +630,8 @@ struct SpaceLensView: View {
                     .padding(.vertical, 4)
                     .frame(width: 140)
                     .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(palette.hairlineStrong, lineWidth: 0.8))
+                } else {
+                    mappedStatusContext
                 }
             }
 
@@ -623,11 +737,13 @@ struct SpaceLensView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Reveal in Finder")
-                Button { nodeToTrash = node } label: {
-                    Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(palette.terracotta).frame(width: 22, height: 22)
+                if canTrash(node) {
+                    Button { nodeToTrash = node } label: {
+                        Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(palette.terracotta).frame(width: 22, height: 22)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Move to Trash… (⌘⌫)")
                 }
-                .buttonStyle(.plain)
-                .help("Move to Trash… (⌘⌫)")
             }
         }
         .padding(.vertical, 9)
@@ -707,10 +823,12 @@ struct SpaceLensView: View {
                         Image(systemName: "folder").font(.system(size: 9.5)).foregroundStyle(palette.inkTertiary)
                     }
                     .buttonStyle(.plain)
-                    Button { nodeToTrash = file } label: {
-                        Image(systemName: "trash").font(.system(size: 9.5)).foregroundStyle(palette.terracotta)
+                    if canTrash(file) {
+                        Button { nodeToTrash = file } label: {
+                            Image(systemName: "trash").font(.system(size: 9.5)).foregroundStyle(palette.terracotta)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
             }
         }

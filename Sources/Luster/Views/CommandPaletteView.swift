@@ -29,6 +29,14 @@ struct CommandPaletteView: View {
             PaletteCommand(id: "nav-lens", title: "Go to Space Lens", subtitle: "Architectural spatial folder treemap", icon: "chart.pie", category: "Navigate", shortcut: "⌘2") {
                 vm.isShowingSettings = false; vm.selectedTab = .spaceLens; vm.spaceLens.displayMode = .treemap
             },
+            PaletteCommand(id: "nav-lens-hd", title: "Space Lens: Scan Macintosh HD (/)", subtitle: "Map full SSD (/Users, /Applications, /Library, /opt, /System)", icon: "internaldrive", category: "Space Lens", shortcut: nil) {
+                vm.isShowingSettings = false; vm.selectedTab = .spaceLens; vm.spaceLens.displayMode = .treemap
+                Task { await vm.scanSpaceLens(at: URL(fileURLWithPath: "/", isDirectory: true), pushStack: true) }
+            },
+            PaletteCommand(id: "nav-lens-home", title: "Space Lens: Scan Home (~)", subtitle: "Map your user home directory", icon: "house", category: "Space Lens", shortcut: nil) {
+                vm.isShowingSettings = false; vm.selectedTab = .spaceLens; vm.spaceLens.displayMode = .treemap
+                Task { await vm.scanSpaceLens(at: FileManager.default.homeDirectoryForCurrentUser, pushStack: true) }
+            },
             PaletteCommand(id: "nav-list", title: "Open Space Lens List View", subtitle: "Proportional ruled folder breakdown", icon: "list.bullet", category: "Space Lens", shortcut: nil) {
                 vm.isShowingSettings = false; vm.selectedTab = .spaceLens; vm.spaceLens.displayMode = .list
             },

@@ -36,7 +36,7 @@ public final class PreferencesStore {
     public var moveToTrashOnly: Bool = true {
         didSet { persist() }
     }
-    public var showHiddenInSpaceLens: Bool = false {
+    public var showHiddenInSpaceLens: Bool = true {
         didSet { persist() }
     }
     public var menuBarMode: MenuBarDisplayMode = .freeDisk {

@@ -817,4 +817,62 @@ struct TelemetryPortsAndSafetyTests {
         #expect(localOllama.displayBind == "localhost")
         #expect(localOllama.serviceHint == "Ollama")
     }
+
+    @Test("Space Lens walks deep hierarchies accurately without truncation and protects macOS roots from trash")
+    func spaceLensDeepHierarchyAndProtectedRootGuards() async throws {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent("luster-deep-\(UUID().uuidString)", isDirectory: true)
+        var cursor = tmp.appendingPathComponent("deep-root", isDirectory: true)
+        for level in 1...16 {
+            cursor = cursor.appendingPathComponent("lvl\(level)", isDirectory: true)
+        }
+        try fm.createDirectory(at: cursor, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmp) }
+
+        let deepFile = cursor.appendingPathComponent("payload.bin")
+        try Data(repeating: 0x3C, count: 65_536).write(to: deepFile)
+
+        let scan = await SystemScanner.scanDirectorySpace(at: tmp, includeHidden: true)
+        let node = try #require(scan.nodes.first { $0.name == "deep-root" })
+        #expect(node.sizeBytes >= 65_536)
+        #expect(node.isApproximate == false)
+
+        // Protected macOS & user root guard
+        let home = fm.homeDirectoryForCurrentUser.path
+        for protected in ["/", "/System", "/System/Library", "/Applications", "/Users", "/opt", "/private", "/usr", home, home + "/Library", home + "/Downloads"] {
+            #expect(SystemScanner.isProtectedRootPath(protected))
+        }
+        #expect(!SystemScanner.isProtectedRootPath(deepFile.path))
+
+        let refused = SystemScanner.trashPaths([(path: "/Applications", sizeBytes: 100), (path: home + "/Library", sizeBytes: 100)])
+        #expect(refused.cleanedCount == 0)
+        #expect(refused.errors.count == 2)
+    }
+
+    @Test("Benchmark: Space Lens exact scan of Home (~) and Macintosh HD (/) without APFS double-counting")
+    func spaceLensLiveBenchmarkHomeAndMacintoshHD() async {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let tHome = CFAbsoluteTimeGetCurrent()
+        let homeScan = await SystemScanner.scanDirectorySpace(at: home, includeHidden: true)
+        let homeMs = (CFAbsoluteTimeGetCurrent() - tHome) * 1000.0
+        let homeApproxCount = homeScan.nodes.filter(\.isApproximate).count
+        let topHome = homeScan.nodes.prefix(5).map { "\($0.name)=\(ByteFormat.string($0.sizeBytes, approximate: $0.isApproximate))" }.joined(separator: ", ")
+        print(String(format: "[Luster Bench] Space Lens Home (~): %.0fms | total=%@ | approx=%d | top: %@", homeMs, ByteFormat.string(homeScan.totalBytes), homeApproxCount, topHome))
+
+        let root = URL(fileURLWithPath: "/", isDirectory: true)
+        let tRoot = CFAbsoluteTimeGetCurrent()
+        let rootScan = await SystemScanner.scanDirectorySpace(at: root, includeHidden: false)
+        let rootMs = (CFAbsoluteTimeGetCurrent() - tRoot) * 1000.0
+        let rootApproxCount = rootScan.nodes.filter(\.isApproximate).count
+        let topRoot = rootScan.nodes.prefix(7).map { "\($0.name)=\(ByteFormat.string($0.sizeBytes, approximate: $0.isApproximate))" }.joined(separator: ", ")
+        print(String(format: "[Luster Bench] Space Lens Macintosh HD (/): %.0fms | total=%@ | approx=%d | top: %@", rootMs, ByteFormat.string(rootScan.totalBytes), rootApproxCount, topRoot))
+
+        #expect(homeScan.totalBytes > 0)
+        #expect(rootScan.totalBytes >= homeScan.totalBytes)
+        #expect(!rootScan.nodes.contains { $0.name == "Volumes" || $0.name == "dev" })
+        // Verify /System does NOT double-count /System/Volumes/Data (should stay < 60 GB)
+        if let sysNode = rootScan.nodes.first(where: { $0.name == "System" }) {
+            #expect(sysNode.sizeBytes < 60_000_000_000)
+        }
+    }
 }
