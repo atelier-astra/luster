@@ -49,6 +49,10 @@ struct JunkCleanupStudioView: View {
         isDevMode ? vm.cleanup.hasScannedDevJunk : vm.cleanup.hasScannedSmartCare
     }
 
+    private var lastScanAt: Date? {
+        isDevMode ? vm.cleanup.lastDevJunkScanAt : vm.cleanup.lastSmartCareScanAt
+    }
+
     private var totalBytes: Int64 {
         isDevMode ? vm.cleanup.devJunkTotalBytes : vm.cleanup.smartCareTotalBytes
     }
@@ -323,10 +327,20 @@ struct JunkCleanupStudioView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .bottom, spacing: 16) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(isDevMode ? "DEVELOPER JUNK" : "SMART CARE")
-                        .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                        .tracking(1.4)
-                        .foregroundStyle(palette.inkTertiary)
+                    HStack(spacing: 7) {
+                        Text(isDevMode ? "DEVELOPER JUNK" : "SMART CARE")
+                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                            .tracking(1.4)
+                            .foregroundStyle(palette.inkTertiary)
+
+                        if let lastScan = lastScanAt, !isScanning {
+                            TimelineView(.everyMinute) { ctx in
+                                Text("· Updated \(ByteFormat.relativeUpdated(since: lastScan, now: ctx.date))")
+                                    .font(.system(size: 9.5, design: .monospaced))
+                                    .foregroundStyle(palette.inkTertiary)
+                            }
+                        }
+                    }
 
                     HStack(alignment: .center, spacing: 12) {
                         Text(isScanning ? "Scanning…" : (isCleaning ? "Cleaning…" : ByteFormat.string(heroDisplayBytes)))
@@ -429,6 +443,7 @@ struct JunkCleanupStudioView: View {
                     }
                     .buttonStyle(StudioTactileButtonStyle())
                     .disabled(isScanning || isCleaning)
+                    .help(isDevMode ? "Rescan developer caches, Docker, Podman & local LLMs" : "Rescan caches & logs (⌘R) · Auto-refresh: \(vm.prefs.smartCareAutoRefresh.title)")
                 }
             }
 

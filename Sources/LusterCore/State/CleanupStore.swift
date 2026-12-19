@@ -10,12 +10,15 @@ public final class CleanupStore {
     public var hasScannedSmartCare: Bool = false
     public var isCleaningSmartCare: Bool = false
     public var smartCareScanStage: String = "Inspecting macOS"
+    public var lastSmartCareScanAt: Date?
+    public var hasManualSmartCareEdits: Bool = false
 
     public var devJunkGroups: [CleanCategoryGroup] = []
     public var isScanningDevJunk: Bool = false
     public var hasScannedDevJunk: Bool = false
     public var isCleaningDevJunk: Bool = false
     public var devJunkScanStage: String = "Inspecting toolchains"
+    public var lastDevJunkScanAt: Date?
 
     public var toolchainTools: [DevToolchainToolStatus] = []
     public var simulatorRuntimes: [SimulatorRuntimeItem] = []
@@ -76,9 +79,31 @@ public final class CleanupStore {
         hasFullDiskAccess = SystemScanner.hasFullDiskAccess()
     }
 
+    /// Evaluates whether Smart Care should quietly auto-refresh without interrupting active work or manual checkbox edits.
+    public func shouldAutoRefreshSmartCare(
+        mode: SmartCareAutoRefreshMode,
+        now: Date = Date(),
+        isOnFocusTrigger: Bool
+    ) -> Bool {
+        guard !isScanningSmartCare, !isCleaningSmartCare, !hasManualSmartCareEdits else {
+            return false
+        }
+        guard let threshold = mode.staleIntervalSeconds else {
+            return false
+        }
+        if mode == .onFocus && !isOnFocusTrigger {
+            return false
+        }
+        guard let last = lastSmartCareScanAt else {
+            return hasScannedSmartCare ? false : isOnFocusTrigger
+        }
+        return now.timeIntervalSince(last) >= threshold
+    }
+
     public func runSmartCareScan(excludedPaths: Set<String> = []) async {
         smartCareTask?.cancel()
         isScanningSmartCare = true
+        hasManualSmartCareEdits = false
         smartCareScanStage = "Scanning caches, logs & previews…"
         refreshFullDiskAccessStatus()
 
@@ -114,6 +139,7 @@ public final class CleanupStore {
             }
             self.smartCareGroups = order.map { byKind[$0] ?? CleanCategoryGroup(kind: $0, items: []) }
             self.hasScannedSmartCare = true
+            self.lastSmartCareScanAt = Date()
             self.isScanningSmartCare = false
             await self.refreshTrashSummary()
         }
@@ -148,6 +174,7 @@ public final class CleanupStore {
         podmanOverview = podman
         localLLMOverview = llms
         hasScannedDevJunk = true
+        lastDevJunkScanAt = Date()
         isScanningDevJunk = false
     }
 
@@ -372,6 +399,7 @@ public final class CleanupStore {
                     smartCareGroups[gIdx].items[iIdx].isSelected = defaultSel && !hasWarn
                 }
             }
+            hasManualSmartCareEdits = false
         }
     }
 
@@ -388,6 +416,7 @@ public final class CleanupStore {
                     smartCareGroups[gIdx].items[iIdx].isSelected = false
                 }
             }
+            hasManualSmartCareEdits = true
         }
     }
 
@@ -404,6 +433,7 @@ public final class CleanupStore {
             for i in smartCareGroups[idx].items.indices {
                 smartCareGroups[idx].items[i].isSelected = target
             }
+            hasManualSmartCareEdits = true
         }
     }
 
@@ -416,6 +446,7 @@ public final class CleanupStore {
             guard let gIdx = smartCareGroups.firstIndex(where: { $0.kind == category }),
                   let iIdx = smartCareGroups[gIdx].items.firstIndex(where: { $0.id == itemID }) else { return }
             smartCareGroups[gIdx].items[iIdx].isSelected.toggle()
+            hasManualSmartCareEdits = true
         }
     }
 

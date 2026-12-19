@@ -197,6 +197,9 @@ struct MainView: View {
             )
         )
         .preferredColorScheme(palette.preferredColorScheme)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            vm.handleAppDidBecomeActive()
+        }
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             handleFileDrop(providers: providers)
         }
@@ -895,6 +898,45 @@ struct MainView: View {
                                 .buttonStyle(.plain)
                             }
                         }
+                    }
+
+                    Rectangle().fill(palette.hairline).frame(height: 1)
+
+                    // Smart Care Auto-Refresh Cadence
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("SMART CARE AUTO-REFRESH")
+                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                            .tracking(1.1)
+                            .foregroundStyle(palette.inkTertiary)
+
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+                            ForEach(SmartCareAutoRefreshMode.allCases) { mode in
+                                let active = vm.prefs.smartCareAutoRefresh == mode
+                                Button {
+                                    vm.prefs.smartCareAutoRefresh = mode
+                                } label: {
+                                    Text(mode.title)
+                                        .font(.system(size: 11, weight: active ? .semibold : .regular))
+                                        .foregroundStyle(active ? palette.ctaInk : palette.inkSecondary)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 6.5)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                                .fill(active ? palette.ctaFill : Color.clear)
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                                        .strokeBorder(active ? palette.ctaFill : palette.hairlineStrong, lineWidth: 0.8)
+                                                )
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+
+                        Text(vm.prefs.smartCareAutoRefresh.subtitle)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(palette.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
 
                     Rectangle().fill(palette.hairline).frame(height: 1)

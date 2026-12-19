@@ -875,4 +875,53 @@ struct TelemetryPortsAndSafetyTests {
             #expect(sysNode.sizeBytes < 60_000_000_000)
         }
     }
+
+    @Test("Smart Care auto-refresh honors stale-on-focus, intervals, manual edit lock, legacy JSON, and relative timestamps")
+    @MainActor
+    func smartCareAutoRefreshAndFreshness() throws {
+        let store = CleanupStore()
+        let now = Date()
+        store.hasScannedSmartCare = true
+        store.lastSmartCareScanAt = now.addingTimeInterval(-10 * 60) // 10 min ago
+
+        // Fresh (< 15m): never triggers
+        #expect(store.shouldAutoRefreshSmartCare(mode: .onFocus, now: now, isOnFocusTrigger: true) == false)
+        #expect(store.shouldAutoRefreshSmartCare(mode: .every30Min, now: now, isOnFocusTrigger: false) == false)
+
+        // 20 min ago: triggers .onFocus ONLY on focus trigger (never background tick), not yet .every30Min
+        store.lastSmartCareScanAt = now.addingTimeInterval(-20 * 60)
+        #expect(store.shouldAutoRefreshSmartCare(mode: .onFocus, now: now, isOnFocusTrigger: false) == false)
+        #expect(store.shouldAutoRefreshSmartCare(mode: .onFocus, now: now, isOnFocusTrigger: true) == true)
+        #expect(store.shouldAutoRefreshSmartCare(mode: .every30Min, now: now, isOnFocusTrigger: false) == false)
+        #expect(store.shouldAutoRefreshSmartCare(mode: .manual, now: now, isOnFocusTrigger: true) == false)
+
+        // 35 min ago: triggers .every30Min even on background tick, not yet .every60Min
+        store.lastSmartCareScanAt = now.addingTimeInterval(-35 * 60)
+        #expect(store.shouldAutoRefreshSmartCare(mode: .every30Min, now: now, isOnFocusTrigger: false) == true)
+        #expect(store.shouldAutoRefreshSmartCare(mode: .every60Min, now: now, isOnFocusTrigger: false) == false)
+
+        // 65 min ago: triggers .every60Min
+        store.lastSmartCareScanAt = now.addingTimeInterval(-65 * 60)
+        #expect(store.shouldAutoRefreshSmartCare(mode: .every60Min, now: now, isOnFocusTrigger: false) == true)
+
+        // Manual checkbox edits block auto-refresh until safe defaults or rescan resets them
+        store.deselectAll(inDev: false)
+        #expect(store.hasManualSmartCareEdits == true)
+        #expect(store.shouldAutoRefreshSmartCare(mode: .onFocus, now: now, isOnFocusTrigger: true) == false)
+        #expect(store.shouldAutoRefreshSmartCare(mode: .every30Min, now: now, isOnFocusTrigger: false) == false)
+        store.selectRecommended(inDev: false)
+        #expect(store.hasManualSmartCareEdits == false)
+        #expect(store.shouldAutoRefreshSmartCare(mode: .onFocus, now: now, isOnFocusTrigger: true) == true)
+
+        // Legacy JSON without smartCareAutoRefresh defaults cleanly to .onFocus
+        let legacyJSON = #"{"moveToTrashOnly": true, "soundEnabled": false}"#.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(LusterPreferences.self, from: legacyJSON)
+        #expect(decoded.smartCareAutoRefresh == .onFocus)
+
+        // Relative freshness strings
+        #expect(ByteFormat.relativeUpdated(since: now.addingTimeInterval(-20), now: now) == "just now")
+        #expect(ByteFormat.relativeUpdated(since: now.addingTimeInterval(-12 * 60), now: now) == "12m ago")
+        #expect(ByteFormat.relativeUpdated(since: now.addingTimeInterval(-135 * 60), now: now) == "2h ago")
+        #expect(ByteFormat.relativeUpdated(since: now.addingTimeInterval(-50 * 3600), now: now) == "2d ago")
+    }
 }

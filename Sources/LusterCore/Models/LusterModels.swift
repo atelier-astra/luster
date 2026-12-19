@@ -80,6 +80,42 @@ public enum MenuBarDisplayMode: String, CaseIterable, Identifiable, Codable, Sen
     }
 }
 
+public enum SmartCareAutoRefreshMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    case onFocus
+    case every30Min
+    case every60Min
+    case manual
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .onFocus: "On Open (>15m)"
+        case .every30Min: "Every 30 min"
+        case .every60Min: "Every 1 hour"
+        case .manual: "Manual Only"
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .onFocus: "Rescans Smart Care when you reopen or focus Luster if the last scan is older than 15 minutes (0% background I/O)"
+        case .every30Min: "Quietly refreshes Smart Care caches every 30 minutes while Luster is running"
+        case .every60Min: "Quietly refreshes Smart Care caches once an hour while Luster is running"
+        case .manual: "Only scan Smart Care at launch, after cleaning, or when you press Rescan (⌘R)"
+        }
+    }
+
+    public var staleIntervalSeconds: TimeInterval? {
+        switch self {
+        case .onFocus: 15 * 60
+        case .every30Min: 30 * 60
+        case .every60Min: 60 * 60
+        case .manual: nil
+        }
+    }
+}
+
 public enum ProcessSortMode: String, CaseIterable, Identifiable, Codable, Sendable {
     case cpu
     case memory
@@ -1489,8 +1525,9 @@ public struct LusterPreferences: Codable, Sendable {
     public var hasCompletedOnboarding: Bool = false
     public var soundEnabled: Bool = true
     public var moveToTrashOnly: Bool = true
-    public var showHiddenInSpaceLens: Bool = false
+    public var showHiddenInSpaceLens: Bool = true
     public var menuBarMode: MenuBarDisplayMode = .freeDisk
+    public var smartCareAutoRefresh: SmartCareAutoRefreshMode = .onFocus
     public var healthAlertsEnabled: Bool = false
     public var lowDiskAlertThresholdGB: Int = 15
     public var projectRoots: [String] = []
@@ -1515,6 +1552,7 @@ public struct LusterPreferences: Codable, Sendable {
         moveToTrashOnly = try c.decodeIfPresent(Bool.self, forKey: .moveToTrashOnly) ?? true
         showHiddenInSpaceLens = try c.decodeIfPresent(Bool.self, forKey: .showHiddenInSpaceLens) ?? false
         menuBarMode = try c.decodeIfPresent(MenuBarDisplayMode.self, forKey: .menuBarMode) ?? .freeDisk
+        smartCareAutoRefresh = try c.decodeIfPresent(SmartCareAutoRefreshMode.self, forKey: .smartCareAutoRefresh) ?? .onFocus
         healthAlertsEnabled = try c.decodeIfPresent(Bool.self, forKey: .healthAlertsEnabled) ?? false
         lowDiskAlertThresholdGB = try c.decodeIfPresent(Int.self, forKey: .lowDiskAlertThresholdGB) ?? 15
         projectRoots = try c.decodeIfPresent([String].self, forKey: .projectRoots) ?? []
@@ -1596,5 +1634,22 @@ public enum ByteFormat {
         } else {
             return "\(mins)m"
         }
+    }
+
+    /// Quiet human-friendly freshness string (`just now`, `5m ago`, `2h ago`, `1d ago`).
+    public static func relativeUpdated(since date: Date, now: Date = Date()) -> String {
+        let elapsed = max(0, now.timeIntervalSince(date))
+        let mins = Int(elapsed / 60)
+        if mins < 1 {
+            return "just now"
+        } else if mins < 60 {
+            return "\(mins)m ago"
+        }
+        let hours = mins / 60
+        if hours < 24 {
+            return "\(hours)h ago"
+        }
+        let days = hours / 24
+        return "\(days)d ago"
     }
 }

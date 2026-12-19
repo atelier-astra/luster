@@ -20,6 +20,8 @@ public final class LusterViewModel {
             syncTelemetryContext()
             if selectedTab == .monitor && !isShowingSettings {
                 Task { await telemetry.refreshTopProcessesNow() }
+            } else if selectedTab == .smartCare && !isShowingSettings && telemetry.isMainWindowVisible {
+                maybeAutoRefreshSmartCare(isOnFocusTrigger: true)
             }
         }
     }
@@ -67,6 +69,7 @@ public final class LusterViewModel {
                 trashBytes: self.cleanup.trashBytes,
                 lowDiskThresholdGB: self.prefs.lowDiskAlertThresholdGB
             )
+            self.maybeAutoRefreshSmartCare(isOnFocusTrigger: false)
         }
 
         if !CommandLine.arguments.contains("--export-screenshots") && !CommandLine.arguments.contains("--record-promo") {
@@ -111,6 +114,32 @@ public final class LusterViewModel {
         telemetry.isMainWindowVisible = visible
         if visible && telemetry.isMonitorTabActive {
             Task { await telemetry.refreshTopProcessesNow() }
+        }
+        if visible {
+            maybeAutoRefreshSmartCare(isOnFocusTrigger: true)
+        }
+    }
+
+    public func handleAppDidBecomeActive() {
+        guard telemetry.isMainWindowVisible else { return }
+        maybeAutoRefreshSmartCare(isOnFocusTrigger: true)
+    }
+
+    /// Quietly rescans Smart Care when stale (stale-on-focus or user-selected interval) without interrupting
+    /// manual checkbox edits, active scans/cleans, or automated capture runs.
+    public func maybeAutoRefreshSmartCare(isOnFocusTrigger: Bool) {
+        guard !CommandLine.arguments.contains("--export-screenshots"),
+              !CommandLine.arguments.contains("--record-promo"),
+              !isShowingOnboarding
+        else { return }
+
+        guard cleanup.shouldAutoRefreshSmartCare(
+            mode: prefs.smartCareAutoRefresh,
+            isOnFocusTrigger: isOnFocusTrigger
+        ) else { return }
+
+        Task { @MainActor [weak self] in
+            await self?.runSmartCareScan(silent: true)
         }
     }
 
@@ -210,10 +239,10 @@ public final class LusterViewModel {
 
     // MARK: - 1. Smart Care & Developer Junk Coordination
 
-    public func runSmartCareScan() async {
+    public func runSmartCareScan(silent: Bool = false) async {
         await cleanup.runSmartCareScan(excludedPaths: prefs.excludedPathSet)
         telemetry.refreshStorage()
-        if prefs.soundEnabled { audio.playChime(bright: false) }
+        if !silent && prefs.soundEnabled { audio.playChime(bright: false) }
     }
 
     public func runDevJunkScan() async {

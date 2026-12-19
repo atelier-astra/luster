@@ -42,6 +42,9 @@ public final class PreferencesStore {
     public var menuBarMode: MenuBarDisplayMode = .freeDisk {
         didSet { persist() }
     }
+    public var smartCareAutoRefresh: SmartCareAutoRefreshMode = .onFocus {
+        didSet { persist() }
+    }
     public var healthAlertsEnabled: Bool = false {
         didSet { persist() }
     }
@@ -199,6 +202,7 @@ public final class PreferencesStore {
         moveToTrashOnly = prefs.moveToTrashOnly
         showHiddenInSpaceLens = prefs.showHiddenInSpaceLens
         menuBarMode = prefs.menuBarMode
+        smartCareAutoRefresh = prefs.smartCareAutoRefresh
         healthAlertsEnabled = prefs.healthAlertsEnabled
         lowDiskAlertThresholdGB = prefs.lowDiskAlertThresholdGB
         projectRoots = prefs.projectRoots
@@ -221,6 +225,7 @@ public final class PreferencesStore {
         prefs.moveToTrashOnly = moveToTrashOnly
         prefs.showHiddenInSpaceLens = showHiddenInSpaceLens
         prefs.menuBarMode = menuBarMode
+        prefs.smartCareAutoRefresh = smartCareAutoRefresh
         prefs.healthAlertsEnabled = healthAlertsEnabled
         prefs.lowDiskAlertThresholdGB = lowDiskAlertThresholdGB
         prefs.projectRoots = projectRoots
