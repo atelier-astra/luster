@@ -28,7 +28,7 @@ Upgrade anytime with `brew upgrade --cask luster`.
 
 ### Manual Download (DMG)
 
-1. Download **`Luster-3.1.2.dmg`** from [GitHub Releases](https://github.com/atelier-astra/luster/releases/latest).
+1. Download **`Luster-3.1.3.dmg`** from [GitHub Releases](https://github.com/atelier-astra/luster/releases/latest).
 2. Open the disk image and drag **Luster.app** into **Applications**.
 3. **First launch note (ad-hoc signed):** Luster is distributed ad-hoc signed without paid Apple notarization. If macOS Gatekeeper blocks the first launch (manual DMG installs), clear the quarantine attribute or right-click → **Open**:
    ```bash

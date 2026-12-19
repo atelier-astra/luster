@@ -2,6 +2,14 @@
 
 All notable changes to **Luster** by Atelier Astra are documented in this file.
 
+## [3.1.3] — 2026-12-19
+
+### Smart Care Auto-Refresh & Scan Freshness
+- **Stale-on-Focus Auto-Refresh (`On Open (>15m)` Default)**: Quietly rescans Smart Care whenever you reopen or bring Luster to the foreground if the last scan is older than 15 minutes — keeping cache numbers fresh with **0% background disk I/O** while closed.
+- **Configurable Refresh Cadence in Preferences (`⌘,`)**: Choose between **`On Open (>15m)`**, **`Every 30 min`**, **`Every 1 hour`**, or **`Manual Only`** (strictly for lightweight Smart Care — never auto-runs Space Lens or Docker/Podman CLIs).
+- **Manual Checkbox Protection & Quiet Freshness Label**: Pauses auto-refresh automatically whenever you manually edit checkboxes until you clean, click **Safe**, or press **Rescan (`⌘R`)**, suppresses completion chimes on background refreshes, and displays a quiet **`· Updated just now` / `· Updated 12m ago`** timestamp beside the `SMART CARE` and `DEVELOPER JUNK` eyebrow.
+- **27-Test Release Suite**: Expanded Swift Testing coverage to **27/27** Release tests passing with zero warnings.
+
 ## [3.1.2] — 2026-12-19
 
 ### Exact Space Lens Mapping & Full-SSD (`Macintosh HD`) Mode
