@@ -3,6 +3,7 @@
 > *Calm things, carefully made.* — Atelier Astra  
 > **Applies to:** Luster v3.1+ (`macOS 14.0+`, Universal `arm64` + `x86_64`, Pure Swift 6)  
 > **Repositories:** [atelier-astra/luster](https://github.com/atelier-astra/luster) · [atelier-astra/homebrew-tap](https://github.com/atelier-astra/homebrew-tap)  
+> **Design System:** [atelier-astra/design-system](https://github.com/atelier-astra/design-system) *(canonical shared Atelier Astra tokens, macOS/web rules & motion spec)*  
 > **Website:** [atelier-astra.github.io/luster](https://atelier-astra.github.io/luster/)
 
 This document is the canonical design, engineering, safety, and release reference for **Luster**. Refer to it before adding new features, UI panels, scanners, animations, or website updates so the app remains cohesive, restrained, and fast.
