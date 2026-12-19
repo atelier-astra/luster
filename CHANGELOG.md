@@ -2,6 +2,19 @@
 
 All notable changes to **Luster** by Atelier Astra are documented in this file.
 
+## [3.1.2] — 2026-12-19
+
+### Exact Space Lens Mapping & Full-SSD (`Macintosh HD`) Mode
+- **Zero-Truncation APFS Directory Sizing**: Raised Space Lens walking limits to **5,000,000 entries / 64 levels** (and Large Files to 12 levels / 500k entries) so heavy folders like `~/Library`, `~/projects`, `/Users`, and `/Applications` map completely without premature `≥` cutoffs.
+- **Dynamic Multi-Core Helper Recruitment (`DarwinFastWalker`)**: Large directories now recruit free APFS worker slots mid-walk and fan out depth-1 & depth-2 subtrees across cores — cutting full-SSD `Macintosh HD (/)` scan time by **>2.2×** (~10 s for ~269 GB) and `Home (~)` to ~5.5 s (~155 GB), over **4× faster** than macOS `du`.
+- **`Home | Macintosh HD` Root Switcher & Context Bar**: Added a one-click `Home` / `Macintosh HD` switcher in Space Lens (and `⌘K` commands), explicit inclusion of macOS `UF_HIDDEN` root directories (`/opt`, `/private`, `/usr`), strict APFS exclusions (`/System/Volumes`, `/Volumes`, `/dev`) so `/System/Volumes/Data` is never double-counted, and an honest mapped-vs-used SSD context hint.
+- **Protected Root Safety Guards**: Added `SystemScanner.isProtectedRootPath` across `trashPaths` and Space Lens actions so macOS and user roots (`/`, `/System`, `/Applications`, `/Library`, `/Users`, `/opt`, `/private`, `/usr`, `~`, `~/Library`, `~/Downloads`, `~/Desktop`, `~/Documents`) can never be accidentally trashed.
+
+### Default Compact Rail & Design System
+- **Compact `74pt` Collapsed Sidebar Default**: Fresh installs now open in the minimal centered `74pt` icon rail (`⌘\` expands smoothly to `204pt`, user choice persists in `UserDefaults`).
+- **Dotfiles Visible by Default in Space Lens**: Fresh installs default Space Lens to showing dotfiles (`.android`, `.ollama`, `.cache`, `.local`, `.gradle`) so hidden storage is never silently omitted.
+- **Design Documentation & 26-Test Suite**: Added `DESIGN.md` linked to the shared [atelier-astra/design-system](https://github.com/atelier-astra/design-system) repo and expanded Release tests to **26/26** passing with zero warnings.
+
 ## [3.1.1] — 2026-12-18
 
 ### Podman & Podman Machine Support

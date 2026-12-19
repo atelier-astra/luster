@@ -28,7 +28,7 @@ Upgrade anytime with `brew upgrade --cask luster`.
 
 ### Manual Download (DMG)
 
-1. Download **`Luster-3.1.1.dmg`** from [GitHub Releases](https://github.com/atelier-astra/luster/releases/latest).
+1. Download **`Luster-3.1.2.dmg`** from [GitHub Releases](https://github.com/atelier-astra/luster/releases/latest).
 2. Open the disk image and drag **Luster.app** into **Applications**.
 3. **First launch note (ad-hoc signed):** Luster is distributed ad-hoc signed without paid Apple notarization. If macOS Gatekeeper blocks the first launch (manual DMG installs), clear the quarantine attribute or right-click → **Open**:
    ```bash
@@ -40,7 +40,7 @@ Upgrade anytime with `brew upgrade --cask luster`.
 ## Five Studio Modules
 
 1. **Smart Care (`⌘1`)** — Editorial serif hero, precision drafting-tick ruler, live **Mac Vitals Index Strip** (`CPU & Thermal`, `Memory Pressure`, `Active Ports`, `Trash / APFS Purgeable`), **Studio Care Opportunities**, **Recent Cleanups**, and **Everyday Quick Tunes** alongside flat hairline-ruled ledgers scanning `~/Library/Caches` (with running-app detection, Apple daemon protection & **Never Clean** exclusions), browser caches, app logs, individual **Crash & Diagnostic Reports**, QuickLook previews, opt-in Trash, opt-in old installers (`>14d`), and opt-in **iOS & iPadOS Backups** with instant **Undo (`⌘Z`)**.
-2. **Space Lens (`⌘2`)** — Parallel, cancelable APFS-accurate storage analyzer (hardlink-deduplicated & iCloud dataless-aware) opening directly into a click-to-drill architectural **Squarified Treemap** with Mechanic pixel-mosaic tile reveal, **List** and **Exact SHA-256 Duplicate File Finder** modes, `~/Library` & dotfiles toggle, instant Back/Forward caching (`⌘[` / `⌘]`), native **Quick Look (`Space`)**, keyboard navigation (`↑`/`↓`/`↩`/`⌘⌫`), and a **Large Files (>50 MB)** ledger.
+2. **Space Lens (`⌘2`)** — Multi-core APFS-accurate storage analyzer (hardlink-deduplicated & iCloud dataless-aware) with one-click **`Home | Macintosh HD`** switching, exact deep-tree mapping without premature truncation, click-to-drill architectural **Squarified Treemap** with Mechanic pixel-mosaic tile reveal, **List** and **Exact SHA-256 Duplicate File Finder** modes, dotfiles toggle, protected root guards, instant Back/Forward caching (`⌘[` / `⌘]`), native **Quick Look (`Space`)**, keyboard navigation (`↑`/`↓`/`↩`/`⌘⌫`), and a **Large Files (>50 MB)** ledger.
 3. **Developer Junk (`⌘3`)** — Built for real Mac engineers & local-AI workflows:
    - **Docker & Podman Inspectors & Pruners**: Live `system df` inspection across Docker Desktop, OrbStack, Colima, Rancher Desktop, and **Podman / Podman Desktop** (including stopped/running **Podman Machine** AppleHV/QEMU VMs with real APFS block sizing and safe `podman machine rm -f`), safe 1-click **Prune Dead Docker / Podman**, per-image removal, container Stop/Kill/Remove controls, and strictly opt-in Volumes.
    - **Local LLM Models & Dead Weights Inspector**: Native Ollama OCI manifest dependency graph detecting orphaned blobs & partial pulls (preserving shared layers), HuggingFace / MLX `.incomplete` files & model repos, plus LM Studio, Jan, and GPT4All GGUF weights.
